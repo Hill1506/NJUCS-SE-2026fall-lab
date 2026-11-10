@@ -1,0 +1,44 @@
+@startuml
+title 预订订单状态图 · Booking.status
+state "待支付\nPENDING_PAYMENT" as PP
+state "待确认\nPENDING_CONFIRMATION" as PC
+state "已确认\nCONFIRMED" as C
+state "修改待确认\nPENDING_CHANGE_CONFIRMATION" as M
+state "部分入住\nPARTIALLY_CHECKED_IN" as P
+state "已入住\nCHECKED_IN" as I
+state "异常处理中\nEXCEPTION_IN_PROGRESS" as E
+state "已取消\nCANCELLED" as X
+state "未入住\nNO_SHOW" as N
+state "已完成\nCOMPLETED" as D
+
+[*] --> PP : 创建订单并占用各晚库存
+PP --> PC : 15 分钟内支付成功
+PC --> C : 酒店在支付后 15 分钟内确认
+PP --> X : 顾客取消、支付超时或停售 / 释放库存
+PC --> X : 取消、拒单、确认超时或停售 / 全额退款
+C --> X : 入住前整单取消 / 按成交条款结算
+C --> X : 酒店无法履约且协商取消 / 全额退款
+
+PC --> M : 变更提交 [已满足确认条件]
+C --> M : 变更提交 [已满足确认条件]
+M --> C : 酒店确认 / 切换方案及快照
+M --> PC : 拒绝或超时 [原为待确认] / 撤销变更
+M --> C : 拒绝或超时 [原为已确认] / 撤销变更
+note right of M
+  新增库存暂占成功，且无需补差或已补差。
+  从满足条件时起计时 15 分钟。
+  撤销时释放新增暂占，退回已补差额。
+end note
+
+C --> E : 临时停业且联系不上顾客
+E --> X : 核实无法履约 / 记录原因并全额退款
+C --> P : 分批入住 [仍有待入住明细]
+C --> I : 入住 [全部应入住房间均已入住]
+P --> I : 汇总明细 [仍有在住房间且无待入住明细]
+C --> N : 全部应入住房间超时且无人入住
+P --> D : 剩余明细结束 [已有退房且全部结束]
+I --> D : 办理退房 [全部明细结束]
+X --> [*]
+N --> [*]
+D --> [*]
+@enduml

@@ -1,0 +1,51 @@
+@startuml
+title 两名顾客并发预订 · 三晚中第二晚仅剩一间
+actor "顾客 A" as A
+actor "顾客 B" as B
+participant "手机 App" as App
+participant "预订与订单" as Order
+participant "查询与房价库存" as Stock
+database "关系数据库" as DB
+
+note over A, Stock : 两位顾客均已查到三晚可订，各订一间。两次提交使用独立事务。
+par A 提交
+  A -> App : 提交预订
+  App -> Order : submitBooking(A, requestA)
+  Order -> DB : 开启事务 A，占用唯一键 (A, requestA)
+  Order -> Stock : 在事务 A 内校验预订
+  Stock -> DB : 按日期顺序锁定三晚库存
+  DB --> Stock : A 获锁，返回最新库存与报价
+else B 提交
+  B -> App : 提交预订
+  App -> Order : submitBooking(B, requestB)
+  Order -> DB : 开启事务 B，占用唯一键 (B, requestB)
+  Order -> Stock : 在事务 B 内校验预订
+  Stock -> DB : 锁定相同日期记录，等待 A 释放锁
+end
+
+group 事务 A 提交
+  Stock --> Order : 逐晚余量、报价、容量及停售检查通过
+  Order -> DB : 写入 Booking、BookingSnapshot、NightAllocation
+  Order -> DB : 写入 StayDetail、AuditLog 和首次结果
+  Order -> DB : COMMIT A
+  DB --> Order : 已持久化，释放锁
+end
+Order --> App : A 预订成功，返回 bookingId
+
+group 事务 B 恢复
+  DB --> Stock : B 获锁，第二晚最新余量为零
+  Stock --> Order : 返回缺房日期
+  Order -> DB : 保存 B 的失败结果，COMMIT B
+  Order --> App : B 预订失败，返回缺房日期
+  App --> B : 显示该晚无房
+end
+
+opt A 未收到首次结果，再次提交原请求
+  A -> App : 重试
+  App -> Order : submitBooking(A, requestA)
+  Order -> DB : 读取 (A, requestA) 已提交结果
+  DB --> Order : 首次 bookingId
+  Order --> App : 返回同一 bookingId
+  App --> A : 显示原订单
+end
+@enduml
