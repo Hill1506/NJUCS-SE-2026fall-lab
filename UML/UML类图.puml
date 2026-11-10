@@ -1,0 +1,136 @@
+@startuml
+title 酒店预订系统 · 核心领域类图
+package "账号与酒店资源" {
+  class Account {
+    - accountName: String
+    - passwordHash: String
+    - role: Role
+    - lockedUntil: DateTime
+    + canPerform(action, hotel): Boolean
+  }
+  class Hotel {
+    - hotelId: String
+    - approvedProfile: HotelProfile
+    - pendingProfile: HotelProfile
+    - operatingStatus: OperatingStatus
+    + submitProfileChange(profile): void
+    + reviewProfile(decision): void
+  }
+  class RoomType {
+    - name: String
+    - maxOccupancy: Integer
+    - cancellationPolicy: CancellationPolicy
+    + canAccommodate(guestCount, roomCount): Boolean
+  }
+  class Room {
+    - roomNumber: String
+    - status: RoomStatus
+    + isAssignable(): Boolean
+    + completeCleaning(): void
+  }
+  class RoomTypeDay {
+    - stayDate: Date
+    - nightlyRate: Decimal
+    - plannedRooms: Integer
+    - unavailableRooms: Integer
+    - externalBookings: Integer
+    + availableRooms(bookedRooms, heldRooms): Integer
+  }
+  class SaleStop {
+    - dateRange: DateRange
+    - reason: String
+    - active: Boolean
+    + appliesTo(roomType, stayDate): Boolean
+  }
+  Hotel "0..1" -- "0..*" Account : 工作人员归属
+  Hotel "1" -- "0..*" RoomType
+  RoomType "1" -- "0..*" Room
+  RoomType "1" -- "0..*" RoomTypeDay
+  Hotel "1" -- "0..*" SaleStop
+  SaleStop "0..*" --> "0..1" RoomType : 限定房型
+}
+package "订单与入住" {
+  class Booking {
+    - bookingId: String
+    - requestId: String
+    - stayPeriod: DateRange
+    - roomCount: Integer
+    - status: BookingStatus
+    - version: Integer
+    + confirm(confirmedAt): void
+    + updateStatusFromStays(): void
+  }
+  class BookingSnapshot {
+    - version: Integer
+    - bookingDetails: BookingDetails
+    - nightlyRates: NightlyRates
+    - totalPrice: Decimal
+    - cancellationPolicy: CancellationPolicy
+    + calculateCancellationRefund(acceptedAt, cancelledStays): Decimal
+  }
+  class NightAllocation {
+    - roomCount: Integer
+    - kind: AllocationKind
+    - status: AllocationStatus
+    + confirmHold(): void
+    + release(roomCount): void
+  }
+  class StayDetail {
+    - guests: GuestList
+    - arrivalDeadline: DateTime
+    - checkedInAt: DateTime
+    - checkedOutAt: DateTime
+    - status: StayStatus
+    + checkIn(room, arrivalTime): void
+    + checkOut(departureTime): void
+  }
+  class BookingChange {
+    - originalSnapshotVersion: Integer
+    - proposedPlan: BookingPlan
+    - priceDifference: Decimal
+    - status: ChangeStatus
+    - confirmationDeadline: DateTime
+    + calculateAdditionalHolds(originalPlan): DailyRoomCounts
+  }
+  Booking "1" *-- "1..*" BookingSnapshot
+  Booking "1" *-- "1..*" NightAllocation
+  Booking "1" *-- "1..*" StayDetail
+  Booking "1" *-- "0..*" BookingChange
+  BookingChange "0..1" -- "0..*" NightAllocation : 新增暂占来源
+}
+package "资金与审计" {
+  class Payment {
+    - paymentId: String
+    - purpose: PaymentPurpose
+    - amount: Decimal
+    - refundedAmount: Decimal
+    - status: PaymentStatus
+    + markPaid(paidAt): void
+    + refundableBalance(): Decimal
+  }
+  class Refund {
+    - refundId: String
+    - requestId: String
+    - amountDue: Decimal
+    - amountRefunded: Decimal
+    - status: RefundStatus
+    + markSucceeded(amount, completedAt): void
+    + markFailed(reason): void
+  }
+  class AuditLog {
+    - actorId: String
+    - target: ObjectReference
+    - occurredAt: DateTime
+    - action: String
+    - changes: ChangeSet
+    - reason: String
+    + redactedSummary(): String
+  }
+}
+Account "1" -- "0..*" Booking : 下单
+Booking "0..*" --> "1" RoomType : 当前预订房型
+NightAllocation "0..*" --> "1" RoomTypeDay
+StayDetail "0..*" --> "0..1" Room : 入住时分配
+Booking "1" -- "0..*" Payment
+Booking "1" -- "0..*" Refund
+@enduml

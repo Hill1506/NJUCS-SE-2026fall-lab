@@ -1,0 +1,95 @@
+@startuml
+title 酒店预订系统 · 组件图
+package "模块组成" as Structure {
+  component "手机 App" as AppParts {
+    component "顾客端"
+    component "酒店工作台"
+    component "平台管理台"
+  }
+  package "模块化后端" {
+    component "业务接口与访问控制" as APIParts {
+      component "请求路由"
+      component "权限检查"
+    }
+    component "身份与权限" as AuthParts {
+      component "账号认证"
+      component "角色与数据范围授权"
+    }
+    component "酒店与房态" as HotelParts {
+      component "资料维护与审核"
+      component "房型与房态维护"
+    }
+    component "查询与房价库存" as StockParts {
+      component "跨日查询与报价"
+      component "库存占用与停售"
+    }
+    component "预订与订单" as OrderParts {
+      component "预订确认与超时处理"
+      component "修改取消与异常处理"
+    }
+    component "入住与退房" as StayParts {
+      component "入住分房与未入住登记"
+      component "延住与退房办理"
+    }
+    component "支付与退款" as FundsParts {
+      component "模拟收款与补差"
+      component "退款与失败重试"
+    }
+    component "日志与统计" as AuditParts {
+      component "操作轨迹查询"
+      component "经营与资金统计"
+    }
+    component "业务数据访问" as DataParts {
+      component "业务记录读写"
+      component "事务管理"
+    }
+  }
+  database "关系数据库" as DBStorage
+  ' 仅用于排列左侧模块
+  AppParts -[hidden]down-> APIParts
+  APIParts -[hidden]right-> AuthParts
+  APIParts -[hidden]down-> HotelParts
+  HotelParts -[hidden]right-> StockParts
+  HotelParts -[hidden]down-> OrderParts
+  OrderParts -[hidden]right-> StayParts
+  OrderParts -[hidden]down-> FundsParts
+  FundsParts -[hidden]right-> AuditParts
+  FundsParts -[hidden]down-> DataParts
+  DataParts -[hidden]down-> DBStorage
+}
+
+package "模块依赖" as Dependencies {
+  component "手机 App" as App
+  component "业务接口与访问控制" as API
+  component "身份与权限" as Auth
+  component "酒店与房态" as Hotel
+  component "查询与房价库存" as Stock
+  component "预订与订单" as Order
+  component "入住与退房" as Stay
+  component "支付与退款" as Funds
+  component "日志与统计" as Audit
+  component "业务数据访问" as Data
+  database "关系数据库" as DB
+
+  App --> API
+  API --> Auth : 登录与授权
+  API --> Hotel : 资料维护与审核
+  API --> Stock : 查询与库存维护
+  API --> Order : 预订与异常处理
+  API --> Stay : 前台办理
+  API --> Audit : 轨迹与报表
+  Stay --> Hotel : 分房与更新房态
+  Stay --> Order : 更新履约、延住与结算
+  Order --> Stock : 校验、占用与释放
+  Order --> Funds : 收款、退款与重试
+  Auth --> Data
+  Hotel --> Data
+  Stock --> Data
+  Order --> Data
+  Stay --> Data
+  Funds --> Data
+  Audit --> Data
+  Data --> DB : 事务读写
+}
+Structure -[hidden]right-> Dependencies
+@enduml
