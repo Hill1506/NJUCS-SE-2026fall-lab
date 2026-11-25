@@ -140,3 +140,130 @@ footer {
   text-align: center;
   padding: 20px;
 }
+
+.brand-block,
+.account-bar,
+nav {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.brand-block h1 {
+  font-size: 16px;
+  font-weight: 500;
+  color: #65796d;
+}
+nav {
+  margin-top: 24px;
+  gap: 8px;
+}
+nav button,
+button.secondary {
+  background: transparent;
+  color: #365647;
+  border-color: #cdd9d1;
+}
+nav button {
+  border-color: transparent;
+  margin: 0;
+}
+nav button[aria-current='page'] {
+  background: #24634b;
+  color: white;
+}
+button:not(:disabled):hover {
+  filter: brightness(0.93);
+}
+.muted,
+.empty {
+  color: #65796d;
+}
+.page-content {
+  min-height: 400px;
+  outline: none;
+}
+.page-content section {
+  margin-top: 0;
+}
+.page-content h2 {
+  margin-top: 0;
+}
+.page-content section > button:first-child {
+  margin-bottom: 20px;
+}
+.page-content:has(input[name='username']) section {
+  max-width: 480px;
+  margin: 12px auto 48px;
+}
+.page-content:has(input[name='username']) form {
+  flex-direction: column;
+  align-items: stretch;
+}
+.page-content:has(input[name='username']) button {
+  margin: 0;
+}
+.page-content form > label {
+  flex: 1 1 140px;
+}
+.page-content:has(input[name='username']) label {
+  flex: initial;
+}
+.page-content form > label:has(input[type='checkbox']) {
+  flex-basis: 100%;
+}
+.page-content article {
+  background: transparent;
+  margin: 0;
+  padding: 0;
+}
+article > div,
+article > p {
+  margin-bottom: 20px;
+}
+footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  text-align: left;
+}
+footer details {
+  max-width: 100%;
+}
+summary {
+  cursor: pointer;
+}
+.notice:empty {
+  min-height: 20px;
+  margin: 0;
+}
+@media (max-width: 700px) {
+  main {
+    padding: 16px;
+  }
+  section {
+    padding: 18px;
+  }
+  header {
+    align-items: flex-start;
+  }
+  .account-bar {
+    width: 100%;
+    justify-content: space-between;
+  }
+  input,
+  select {
+    max-width: 100%;
+    min-width: 0;
+  }
+  .page-content form > label {
+    flex-basis: 100%;
+  }
+  .page-content:has(input[name='username']) label {
+    flex: initial;
+  }
+  .page-content {
+    min-height: 320px;
+  }
+}
