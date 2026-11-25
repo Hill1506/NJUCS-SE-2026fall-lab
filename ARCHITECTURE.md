@@ -5,7 +5,8 @@
 ```
 NJUCS-SE-2026fall-lab/
 ├── code/                    # 源代码和脚本
-├── UI界面/ UML/             # 设计稿
+├── UI界面/                 # 保留的原 UI 设计稿
+├── UML/                    # 当前设计源图及 PNG
 ├── .local/                  # 本地运行时（DB、密码、缓存）· 已 gitignore
 ├── requirements.md          # 完整需求
 ├── design.md                # 架构设计
@@ -27,7 +28,7 @@ code/
 │       │   ├── java/cn/edu/nju/hotel/    # Java 源码
 │       │   └── resources/
 │       │       ├── application.properties
-│       │       └── db/migration/V1__booking.sql
+│       │       └── db/migration/               # V1～V3 迁移
 │       └── test/java/cn/edu/nju/hotel/   # 集成测试
 │
 ├── desktop/                         # Electron + React 桌面端
@@ -54,7 +55,7 @@ code/
 ```
 React UI → api.ts → window.hotel.xxx (IPC) → electron/main.cjs → fetch
                                                                   ↓
-                                              Spring Boot HealthController → PostgreSQL
+                                              Spring Boot Controller → Service → JDBC → PostgreSQL
 ```
 
 浏览器 dev 模式跳过 IPC，直接 `fetch('/api/...')` → Vite 代理到 8080。
@@ -71,17 +72,15 @@ React UI → api.ts → window.hotel.xxx (IPC) → electron/main.cjs → fetch
 - 后端异常不返回连接串
 - Electron：CSP + contextIsolation + sandbox + IPC 白名单
 
-## M1 加新功能的位置
+## 核心实现位置
 
-| 要做什么 | 文件 |
-|---|---|
-| REST 端点 | `server/.../cn/edu/nju/hotel/XxxController.java` |
-| 业务逻辑 | 同包 `XxxService.java` |
-| 新表 / 改表 | `server/.../db/migration/V2__xxx.sql` |
-| 前端页面 | `desktop/src/pages/XxxPage.tsx` |
-| 前端 API | `desktop/src/api.ts` |
-| Electron IPC | `desktop/electron/main.cjs` + `preload.cjs` |
+- 预订：BookingController / BookingService / BookingRepository；支付、酒店决定、取消及退款：BookingLifecycleController / BookingLifecycleService / LifecycleRepository。
+- 超时：BookingExpiryScheduler 复用服务事务。锁顺序为顾客账户、订单、日期递增的日历行；房间分配按 ID 递增锁定。
+- 履约：StayController / StayService；V3 添加实际房间和入住关联，唯一索引保护同一房间的在住分配。
+- 前端：desktop/src/main.tsx 共用业务页面；api.ts 封装请求；electron/main.cjs 和 preload.cjs 提供白名单桥接。
+- 演示数据：DemoSeeder，显式开启并保留已有数据。
+- UML 与详细事务边界见 design.md。原 UI 设计稿按用户要求保留，当前共用页面以源码为准。
 
-## 可删除的目录
+## 本地产物
 
-`server/target/`、`desktop/node_modules/`、`desktop/dist/`、`.local/` — 全部是构建/运行时产物，已 gitignore。
+server/target、desktop/node_modules、desktop/dist 是可重新生成的构建或依赖目录，已忽略。.local 包含本机数据库、凭据和缓存，也已忽略；清理时须保护数据库和备份。
