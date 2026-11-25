@@ -13,3 +13,5 @@
 | `common.ps1` | 共享函数（被其他脚本 dot-source） |
 
 环境变量由 `common.ps1` 的 `Import-HotelEnvironment` 从 `.local/connection.json` 注入。
+
+`start-db.ps1` 将数据库启动进程的输入输出与当前命令管道隔离，并执行带认证的 SQL 就绪检查；只有检查成功，`verify.ps1` 才会继续运行测试。启动失败时查看 `.local/postgresql.log` 和 `.local/pgctl-start.stderr.log`，停止项目数据库使用 `stop-db.ps1`。
