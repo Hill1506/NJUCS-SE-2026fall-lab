@@ -1,0 +1,83 @@
+@startuml
+title CR-006 核心业务实现类与职责
+skinparam classAttributeIconSize 0
+hide empty fields
+class BookingController {
+  create()
+  mine()
+  getById()
+}
+class BookingLifecycleController {
+  pay()
+  decide()
+}
+class StayController {
+  cancel()
+  checkIn()
+  checkOut()
+  clean()
+  refunds()
+  retry()
+}
+class BookingService {
+  create()
+  listMine()
+  getById()
+}
+class BookingLifecycleService {
+ pay()
+ decide()
+ expire()
+ overdueIds()
+ cancelByCustomer()
+ retryRefund()
+ ~requireLockedBooking()
+ ~bookingView()
+}
+class StayService {
+  rooms()
+  checkIn()
+  checkOut()
+  clean()
+}
+class BookingRepository
+class LifecycleRepository
+class RoomTypeDayRepository
+class RoomTypeRepository
+class AuditLogRepository
+class JdbcTemplate
+class BookingExpiryScheduler {
+  scan()
+}
+BookingController --> BookingService
+BookingLifecycleController --> BookingLifecycleService
+StayController --> StayService
+StayController --> BookingLifecycleService
+StayController --> JdbcTemplate : 退款列表
+BookingExpiryScheduler --> BookingLifecycleService
+BookingService --> BookingRepository
+BookingService --> RoomTypeDayRepository
+BookingService --> RoomTypeRepository
+BookingService --> AuditLogRepository
+BookingLifecycleService --> BookingRepository
+BookingLifecycleService --> LifecycleRepository
+BookingLifecycleService --> RoomTypeRepository
+BookingLifecycleService --> AuditLogRepository
+StayService --> BookingLifecycleService : 复用锁定与视图
+StayService --> JdbcTemplate
+StayService --> AuditLogRepository
+BookingRepository --> JdbcTemplate
+LifecycleRepository --> JdbcTemplate
+RoomTypeDayRepository --> JdbcTemplate
+RoomTypeRepository --> JdbcTemplate
+AuditLogRepository --> JdbcTemplate
+note bottom of BookingLifecycleService
+  下单/生命周期：顾客账户 → 订单（已有订单）→ 逐日日历。
+  入住/退房：顾客账户 → 订单 → 实际房间ID递增。
+  事务在 public Service 方法边界，技术异常整笔回滚。
+end note
+legend bottom
+  省略账户和基础资料维护类，其文件映射见 design.md。
+  图中方法为职责摘要，完整参数与可见性以源码为准。
+endlegend
+@enduml

@@ -1,136 +1,108 @@
 @startuml
-title 酒店预订系统 · 核心领域类图
-package "账号与酒店资源" {
-  class Account {
-    - accountName: String
-    - passwordHash: String
-    - role: Role
-    - lockedUntil: DateTime
-    + canPerform(action, hotel): Boolean
-  }
-  class Hotel {
-    - hotelId: String
-    - approvedProfile: HotelProfile
-    - pendingProfile: HotelProfile
-    - operatingStatus: OperatingStatus
-    + submitProfileChange(profile): void
-    + reviewProfile(decision): void
-  }
-  class RoomType {
-    - name: String
-    - maxOccupancy: Integer
-    - cancellationPolicy: CancellationPolicy
-    + canAccommodate(guestCount, roomCount): Boolean
-  }
-  class Room {
-    - roomNumber: String
-    - status: RoomStatus
-    + isAssignable(): Boolean
-    + completeCleaning(): void
-  }
-  class RoomTypeDay {
-    - stayDate: Date
-    - nightlyRate: Decimal
-    - plannedRooms: Integer
-    - unavailableRooms: Integer
-    - externalBookings: Integer
-    + availableRooms(bookedRooms, heldRooms): Integer
-  }
-  class SaleStop {
-    - dateRange: DateRange
-    - reason: String
-    - active: Boolean
-    + appliesTo(roomType, stayDate): Boolean
-  }
-  Hotel "0..1" -- "0..*" Account : 工作人员归属
-  Hotel "1" -- "0..*" RoomType
-  RoomType "1" -- "0..*" Room
-  RoomType "1" -- "0..*" RoomTypeDay
-  Hotel "1" -- "0..*" SaleStop
-  SaleStop "0..*" --> "0..1" RoomType : 限定房型
+title CR-006 核心持久化模型 · V1～V3
+hide empty methods
+skinparam classAttributeIconSize 0
+class Account <<Java record>> {
+  id: Long
+  role: CUSTOMER / FRONTDESK / MANAGER / ADMIN
+  hotelId: Long [0..1]
+  passwordHash: String
+  failures: int
+  lockedUntil: Instant
 }
-package "订单与入住" {
-  class Booking {
-    - bookingId: String
-    - requestId: String
-    - stayPeriod: DateRange
-    - roomCount: Integer
-    - status: BookingStatus
-    - version: Integer
-    + confirm(confirmedAt): void
-    + updateStatusFromStays(): void
-  }
-  class BookingSnapshot {
-    - version: Integer
-    - bookingDetails: BookingDetails
-    - nightlyRates: NightlyRates
-    - totalPrice: Decimal
-    - cancellationPolicy: CancellationPolicy
-    + calculateCancellationRefund(acceptedAt, cancelledStays): Decimal
-  }
-  class NightAllocation {
-    - roomCount: Integer
-    - kind: AllocationKind
-    - status: AllocationStatus
-    + confirmHold(): void
-    + release(roomCount): void
-  }
-  class StayDetail {
-    - guests: GuestList
-    - arrivalDeadline: DateTime
-    - checkedInAt: DateTime
-    - checkedOutAt: DateTime
-    - status: StayStatus
-    + checkIn(room, arrivalTime): void
-    + checkOut(departureTime): void
-  }
-  class BookingChange {
-    - originalSnapshotVersion: Integer
-    - proposedPlan: BookingPlan
-    - priceDifference: Decimal
-    - status: ChangeStatus
-    - confirmationDeadline: DateTime
-    + calculateAdditionalHolds(originalPlan): DailyRoomCounts
-  }
-  Booking "1" *-- "1..*" BookingSnapshot
-  Booking "1" *-- "1..*" NightAllocation
-  Booking "1" *-- "1..*" StayDetail
-  Booking "1" *-- "0..*" BookingChange
-  BookingChange "0..1" -- "0..*" NightAllocation : 新增暂占来源
+class Hotel <<Java record>>
+class RoomType <<Java record>> {
+  capacity: int
+  penaltyPercent: int
 }
-package "资金与审计" {
-  class Payment {
-    - paymentId: String
-    - purpose: PaymentPurpose
-    - amount: Decimal
-    - refundedAmount: Decimal
-    - status: PaymentStatus
-    + markPaid(paidAt): void
-    + refundableBalance(): Decimal
-  }
-  class Refund {
-    - refundId: String
-    - requestId: String
-    - amountDue: Decimal
-    - amountRefunded: Decimal
-    - status: RefundStatus
-    + markSucceeded(amount, completedAt): void
-    + markFailed(reason): void
-  }
-  class AuditLog {
-    - actorId: String
-    - target: ObjectReference
-    - occurredAt: DateTime
-    - action: String
-    - changes: ChangeSet
-    - reason: String
-    + redactedSummary(): String
-  }
+class RoomTypeDay <<Java record>> {
+  stayDate: LocalDate
+  price: Decimal
+  total: int
+  occupied: int
+  stopped: boolean
 }
-Account "1" -- "0..*" Booking : 下单
-Booking "0..*" --> "1" RoomType : 当前预订房型
-NightAllocation "0..*" --> "1" RoomTypeDay
-StayDetail "0..*" --> "0..1" Room : 入住时分配
-Booking "1" -- "0..*" Payment
-Booking "1" -- "0..*" Refund
+class Booking <<Java record>> {
+  id: Long
+  checkIn / checkOut: LocalDate
+  rooms: 1..3
+  amount: Decimal
+  snapshot: JSONB
+  state: BookingState
+  version: int
+  deadline / cancelDeadline: Instant
+  penaltyPercent: int
+}
+class "physical_room" as Room <<SQL table>> {
+  id: Long
+  number: String
+  state: CLEAN / OCCUPIED / DIRTY
+}
+class "stay_detail" as StayDetail <<SQL table>> {
+  ordinal: int
+  roomId: Long [0..1]
+  state: PENDING / CHECKED_IN / COMPLETED / CANCELLED
+}
+class "night_allocation" as NightAllocation <<SQL table>> {
+  stayDate: LocalDate
+  rooms: int
+  released: boolean
+}
+class "payment" as Payment <<SQL table>> {
+  amount: Decimal
+  paidAt: Instant
+}
+class "refund" as Refund <<SQL table>> {
+  amount: Decimal
+  state: FAILED / COMPLETED
+  completedAt: Instant [0..1]
+}
+class "request_result" as RequestResult <<SQL table>> {
+  requestId: UUID
+  fingerprint: SHA256
+  result: JSONB
+}
+class "login_session" as LoginSession <<SQL table>> {
+  tokenHash: SHA256
+  expiresAt: Instant
+}
+class "audit_log" as AuditLog <<SQL table>> {
+  actorId: Long [0..1]
+  action / detail: String
+  targetId: Long [0..1]
+  occurredAt: Instant
+}
+Hotel "0..1" -- "0..*" Account : 工作人员归属
+Hotel "1" -- "0..*" RoomType
+RoomType "1" -- "0..*" RoomTypeDay
+RoomType "1" -- "0..*" Room
+Account "1" -- "0..*" Booking : 顾客所有权
+RoomType "1" -- "0..*" Booking
+Booking "1" *-- "1..*" NightAllocation : 每住宿晚一条
+Booking "1" *-- "1..3" StayDetail
+Room "0..1" -- "0..*" StayDetail : 历史分配
+Booking "1" -- "0..1" Payment
+Booking "1" -- "0..1" Refund
+Account "1" -- "0..*" RequestResult
+Account "1" -- "0..*" LoginSession
+Account "0..1" -- "0..*" AuditLog
+note bottom of Room
+  同房型房号唯一。
+  CHECKED_IN 明细的 room_id 部分唯一索引，
+  保证同一实际房间至多一条在住明细。
+end note
+note bottom of Booking
+  V2 booking.hotel_accepted 可空布尔保存酒店决定，
+  LifecycleRepository 独立读取，未加入 Booking record。
+  version 为递增记录；当前依赖行锁而非版本条件更新。
+end note
+note bottom of RequestResult
+  (account_id, request_id) 唯一。
+  保存下单成功及可重放的业务拒绝结果。
+end note
+legend bottom
+  SQL table 为持久化概念，代码没有为每张表建立实体类。
+  refund.PENDING、booking.NO_SHOW 在历史表/枚举中保留，当前没有产生它们的业务入口。
+  stopped 字段和下单拒绝检查保留；停售管理及已有订单处理暂缓。
+endlegend
 @enduml

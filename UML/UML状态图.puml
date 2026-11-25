@@ -1,42 +1,48 @@
 @startuml
-title 预订订单状态图 · Booking.status
-state "待支付\nPENDING_PAYMENT" as PP
-state "待确认\nPENDING_CONFIRMATION" as PC
-state "已确认\nCONFIRMED" as C
-state "修改待确认\nPENDING_CHANGE_CONFIRMATION" as M
-state "部分入住\nPARTIALLY_CHECKED_IN" as P
-state "已入住\nCHECKED_IN" as I
-state "异常处理中\nEXCEPTION_IN_PROGRESS" as E
-state "已取消\nCANCELLED" as X
-state "未入住\nNO_SHOW" as N
-state "已完成\nCOMPLETED" as D
-
-[*] --> PP : 提交成功
-PP -down-> PC : 支付成功
-PC -down-> C : 酒店确认
-C -down-> P : 分批入住
-P -down-> I : 剩余应入住明细全部入住或结束\n[仍有在住房间]
-I -down-> D : 全部明细结束
-C --> I : 一次办完全部入住
-P --> D : 全部明细结束且已有退房
-
-PC -left-> M : 提交变更
-C -left-> M : 提交变更
-M --> PC : 撤销 [原为待确认]
-M --> C : 确认新方案，或\n撤销 [原为已确认]
-
-PP -right-> X : 取消、支付超时或停售
-PC --> X : 取消、拒单、超时或停售
-C --> X : 入住前整单取消
-C -right-> E : 停业且联系不上顾客
-E --> X : 核实无法履约
-C --> N : 全部超时且无人入住
-
+title CR-006 已实现状态转换
+skinparam stateFontSize 13
+state "订单" as Order {
+  state "待支付\nPENDING_PAYMENT" as PP
+  state "待确认\nPENDING_CONFIRM" as PC
+  state "已确认\nCONFIRMED" as C
+  state "已入住\nCHECKED_IN" as I
+  state "已完成\nCOMPLETED" as D
+  state "已取消\nCANCELLED" as X
+  [*] --> PP : 下单与跨日占库提交
+  PP --> PP : 模拟支付失败 / 原期限不变
+  PP --> PC : 顾客支付 [now < deadline]\n确认截止 = now + 15分钟
+  PC --> C : 本酒店前台/经理确认\n[now < deadline]
+  PP --> X : 顾客取消或支付超时\n释放库存，无退款
+  PC --> X : 顾客取消、酒店拒单或确认超时\n释放库存，全额退款
+  C --> X : 顾客取消\n按免费截止与快照比例退款
+  C --> I : 本酒店前台 / 核验身份\n住宿日期内全部房间合法且可用
+  I --> D : 本酒店前台 / today >= checkOut\n整单退房，实际房间转待清洁
+  D --> [*]
+  X --> [*]
+}
+state "退款（与订单独立）" as Money {
+  state "失败\nFAILED" as RF
+  state "已完成\nCOMPLETED" as RC
+  [*] --> RF : 顾客取消时选择模拟退款失败
+  [*] --> RC : 正常模拟退款（含拒单、超时）
+  RF --> RC : 管理员按原金额重试
+  RC --> [*]
+}
+state "实际房间" as Physical {
+  state "可分配\nCLEAN" as Clean
+  state "在住\nOCCUPIED" as Occupied
+  state "待清洁\nDIRTY" as Dirty
+  [*] --> Clean : 初始化
+  Clean --> Occupied : 整单入住事务
+  Occupied --> Dirty : 整单退房事务
+  Dirty --> Clean : 本酒店前台清洁完成
+}
 legend bottom
-  支付与酒店确认各限 15 分钟，分别从提交成功和支付成功起算。
-  修改待确认从新增库存暂占成功且无需补差或已补差时起算，限 15 分钟。
-  修改获准后切换方案；拒绝或超时则撤销，释放新增暂占并退回已补差额。
-  整单取消时释放库存：待支付无退款，待确认全退，已确认按成交条款结算；
-  酒店无法履约导致取消时全退。已取消、未入住和已完成均为终态。
+  付款与酒店确认在取得锁后读取时间，等于截止时间即超时。
+  免费取消在截止点仍免费；逾期扣款按保存比例计算，四舍五入到分。
+  重复已完成操作返回当前视图，不重复扣款、退款、占库或释放库存。
+  已入住后取消和提前退房不提供；未入住/迟到/停售处理按 CR-006 暂缓。
+  NO_SHOW 仅保留在枚举/约束，当前状态图无可达转换。
+  退房保留已使用间夜的历史占用；物理房间清洁不改间夜库存。
 endlegend
 @enduml

@@ -1,51 +1,56 @@
 @startuml
-title 两名顾客并发预订 · 三晚中第二晚仅剩一间
-actor "顾客 A" as A
-actor "顾客 B" as B
-participant "手机 App" as App
-participant "预订与订单" as Order
-participant "查询与房价库存" as Stock
-database "关系数据库" as DB
-
-note over A, Stock : 两位顾客均已查到三晚可订，各订一间。两次提交使用独立事务。
-par A 提交
-  A -> App : 提交预订
-  App -> Order : submitBooking(A, requestA)
-  Order -> DB : 开启事务 A，占用唯一键 (A, requestA)
-  Order -> Stock : 在事务 A 内校验预订
-  Stock -> DB : 按日期顺序锁定三晚库存
-  DB --> Stock : A 获锁，返回最新库存与报价
-else B 提交
-  B -> App : 提交预订
-  App -> Order : submitBooking(B, requestB)
-  Order -> DB : 开启事务 B，占用唯一键 (B, requestB)
-  Order -> Stock : 在事务 B 内校验预订
-  Stock -> DB : 锁定相同日期记录，等待 A 释放锁
+title CR-006 下单：幂等、相似提示、逐夜校验与原子占库
+actor 顾客 as User
+participant "React / api.ts / Electron IPC" as App
+participant BookingController as API
+participant BookingService as S
+database PostgreSQL as DB
+User -> App : 选择报价并提交
+App -> API : POST /api/bookings\nBearer + UUID Idempotency-Key\nconfirmedAmount / confirmSimilar
+API -> S : create(caller, key, request)
+S -> DB : BEGIN；SELECT account FOR UPDATE
+S -> DB : 读取 (account_id, request_id) 首次结果
+alt 同号已有结果
+  alt 指纹相同
+    DB --> S : 成功订单或业务拒绝 JSON
+    S --> API : 重放首次结果
+  else 指纹不同
+    S --> API : 409 IDEMPOTENCY_KEY_MISMATCH
+  end
+else 新请求
+  S -> DB : 查询房型/容量
+  opt 未明确继续确认相似订单
+    S -> DB : 查询同顾客同房型日期重叠的非终态订单
+  end
+  alt 存在相似订单且未确认
+    S -> DB : 保存 SIMILAR_EXISTS 及脱敏订单；COMMIT
+    S --> API : 409，相似订单列表
+  else 可以继续
+    loop 逐住宿晚，日期递增
+      S -> DB : SELECT room_type_day FOR UPDATE
+      note right of DB
+        不同顾客争用同一日历时等待行锁，
+        获锁后检查最新库存。此时尚未扣库存。
+        首个日历校验失败即结束循环，进入拒绝分支。
+      end note
+      DB --> S : 日历、价格、余量、停售标记
+    end
+    alt 缺日历 / 停售 / 缺房 / 报价变化
+      S -> DB : 保存首次业务拒绝；COMMIT（不占库）
+      S --> API : 409 + error；改价附 currentAmount
+    else 所有晚均可订，金额匹配
+      S -> DB : 更新逐晚 occupied
+      S -> DB : 插入 Booking、NightAllocation、StayDetail
+      S -> DB : 保存快照、请求结果与创建审计；COMMIT
+      S --> API : 200，脱敏 BookingView
+    end
+  end
 end
-
-group 事务 A 提交
-  Stock --> Order : 逐晚余量、报价、容量及停售检查通过
-  Order -> DB : 写入 Booking、BookingSnapshot、NightAllocation
-  Order -> DB : 写入 StayDetail、AuditLog 和首次结果
-  Order -> DB : COMMIT A
-  DB --> Order : 已持久化，释放锁
-end
-Order --> App : A 预订成功，返回 bookingId
-
-group 事务 B 恢复
-  DB --> Stock : B 获锁，第二晚最新余量为零
-  Stock --> Order : 返回缺房日期
-  Order -> DB : 保存 B 的失败结果，COMMIT B
-  Order --> App : B 预订失败，返回缺房日期
-  App --> B : 显示该晚无房
-end
-
-opt A 未收到首次结果，再次提交原请求
-  A -> App : 重试
-  App -> Order : submitBooking(A, requestA)
-  Order -> DB : 读取 (A, requestA) 已提交结果
-  DB --> Order : 首次 bookingId
-  Order --> App : 返回同一 bookingId
-  App --> A : 显示原订单
-end
+API --> App : 业务结果
+App --> User : 显示结果；改价/相似继续确认换新号
+note over S, DB
+  顾客锁协调同号和不同号并发。业务拒绝在占库前持久化；
+  技术故障回滚全部写入，原号可重试。第二名顾客获日历锁后会看到首单已占用库存。
+  缺房响应当前仅含错误码，不包含缺房日期；前端提示调整条件。
+end note
 @enduml

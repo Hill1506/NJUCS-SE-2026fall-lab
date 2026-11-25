@@ -1,89 +1,43 @@
 @startuml
-title 酒店预订系统 · 组件图
-package "模块组成" as Structure {
-  component "手机 App" as AppParts {
-    component "顾客端"
-    component "酒店工作台"
-    component "平台管理台"
-  }
-  package "模块化后端" {
-    component "业务接口与访问控制" as APIParts {
-      component "请求路由"
-      component "权限检查"
-    }
-    component "身份与权限" as AuthParts {
-      component "账号认证"
-      component "角色与数据范围授权"
-    }
-    component "酒店与房态" as HotelParts {
-      component "资料维护与审核"
-      component "房型与房态维护"
-    }
-    component "查询与房价库存" as StockParts {
-      component "跨日查询与报价"
-      component "库存占用与停售"
-    }
-    component "预订与订单" as OrderParts {
-      component "预订确认与超时处理"
-      component "修改取消与异常处理"
-    }
-    component "入住与退房" as StayParts {
-      component "入住分房与未入住登记"
-      component "延住与退房办理"
-    }
-    component "支付与退款" as FundsParts {
-      component "模拟收款与补差"
-      component "退款与失败重试"
-    }
-    component "日志与统计" as AuditParts {
-      component "操作轨迹查询"
-      component "经营与资金统计"
-    }
-    component "业务数据访问" as DataParts {
-      component "业务记录读写"
-      component "事务管理"
-    }
-  }
-  database "关系数据库" as DBStorage
-  ' 仅用于排列左侧模块
-  AppParts -[hidden]down-> APIParts
-  APIParts -[hidden]right-> AuthParts
-  APIParts -[hidden]down-> HotelParts
-  HotelParts -[hidden]right-> StockParts
-  HotelParts -[hidden]down-> OrderParts
-  OrderParts -[hidden]right-> StayParts
-  OrderParts -[hidden]down-> FundsParts
-  FundsParts -[hidden]right-> AuditParts
-  FundsParts -[hidden]down-> DataParts
-  DataParts -[hidden]down-> DBStorage
+title CR-006 桌面单体架构 · 当前实现
+skinparam componentStyle rectangle
+package "Electron 桌面应用" {
+  component "React / TypeScript\nmain.tsx 共用角色页面 / 内存会话" as UI
+  component "api.ts\n请求与错误处理" as Client
+  component "preload.cjs\n受限 contextBridge" as Bridge
+  component "main.cjs\nIPC 路径/方法白名单" as Main
 }
-
-package "模块依赖" as Dependencies {
-  component "手机 App" as App
-  component "业务接口与访问控制" as API
-  package "业务模块" as Services {
-    component "身份与权限" as Auth
-    component "日志与统计" as Audit
-    component "入住与退房" as Stay
-    component "酒店与房态" as Hotel
-    component "预订与订单" as Order
-    component "查询与房价库存" as Stock
-    component "支付与退款" as Funds
-
-    Auth -[hidden]right-> Audit
-    Auth -[hidden]down-> Stay
-    Stay -right-> Hotel : 分房、更新房态
-    Stay -down-> Order : 履约、延住
-    Order -down-> Stock : 占用、释放
-    Order -right-> Funds : 收款、退款
-  }
-  component "业务数据访问" as Data
-  database "关系数据库" as DB
-
-  App -down-> API
-  API -down-> Services : 按请求路由至身份、酒店、库存、\n订单、入住或统计模块
-  Services -down-> Data : 各模块共用事务与数据访问
-  Data -down-> DB : 事务读写
+package "Java 21 / Spring Boot · 回环地址" {
+  component "RoleInterceptor\n会话解析 / 角色校验" as Auth
+  component "Controllers\n参数与响应" as API
+  component "业务 Services\n归属 / 状态 / 期限 / 事务" as Service
+  component "Repositories + JdbcTemplate\nSQL / 行锁 / 结果映射" as Data
+  component "BookingExpiryScheduler\n默认每轮结束后30秒再扫描" as Task
+  component "AuthExceptionHandler\n异常映射 / 越权审计" as Handler
+  component "Flyway\nV1 / V2 / V3" as Migration
+  component "DemoSeeder\n显式 hotel.demo=true" as Seed
 }
-Structure -[hidden]right-> Dependencies
+database "PostgreSQL\nhotel 与 hotel_test 隔离" as DB
+UI --> Client
+Client --> Bridge
+Bridge --> Main : IPC
+Main --> Auth : HTTP / JSON
+Auth --> API
+API --> Service
+Task --> Service : expire() 事务代理
+Service --> Data
+Service ..> Handler : 异常经 MVC 映射
+Handler --> Data : 拒绝事件独立写入
+Seed --> Data
+Migration --> DB
+Data --> DB
+note bottom of Service
+  StayService 和退款列表入口有少量直接 JdbcTemplate 调用，
+  未强制为简单 SQL 建立额外 Repository 层。
+end note
+note bottom of Main
+  contextIsolation + sandbox；nodeIntegration=false。
+  GET/POST 业务接口及目标路径受限，固定后端 origin。
+  维护接口保留在后端，桌面管理界面暂缓。
+end note
 @enduml
