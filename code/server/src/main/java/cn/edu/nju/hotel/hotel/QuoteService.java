@@ -3,9 +3,7 @@ package cn.edu.nju.hotel.hotel;
 import cn.edu.nju.hotel.account.AuthException;
 import cn.edu.nju.hotel.hotel.dto.QuoteOffer;
 import cn.edu.nju.hotel.hotel.dto.QuoteResponse;
-import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -40,7 +38,6 @@ public class QuoteService {
     hotels.findById(hotelId)
         .orElseThrow(() -> new AuthException(HttpStatus.NOT_FOUND, "HOTEL_NOT_FOUND"));
 
-    int nights = (int) ChronoUnit.DAYS.between(checkIn, checkOut);
     List<RoomType> candidates = roomTypes.findByHotel(hotelId);
     List<RoomTypeDay> calendar = days.findRangeByHotel(hotelId, checkIn, checkOut);
 
@@ -56,27 +53,13 @@ public class QuoteService {
       if (rt.capacity() * rooms < guests) {
         continue;
       }
-      Map<LocalDate, RoomTypeDay> dayMap = byRoomType.get(rt.id());
-      if (dayMap == null) {
-        continue;
+      Map<LocalDate, RoomTypeDay> dayMap = byRoomType.getOrDefault(rt.id(), Map.of());
+      if (StayPricing.evaluate(checkIn, checkOut, rooms, dayMap::get)
+          instanceof StayPricing.Available price) {
+        offers.add(new QuoteOffer(
+            rt.id(), rt.name(), rt.capacity(), rt.penaltyPercent(),
+            price.nights().size(), price.amount()));
       }
-      BigDecimal sum = BigDecimal.ZERO;
-      boolean viable = true;
-      for (int i = 0; i < nights; i++) {
-        LocalDate date = checkIn.plusDays(i);
-        RoomTypeDay day = dayMap.get(date);
-        if (day == null || day.stopped() || day.available() < rooms) {
-          viable = false;
-          break;
-        }
-        sum = sum.add(day.price());
-      }
-      if (!viable) {
-        continue;
-      }
-      offers.add(new QuoteOffer(
-          rt.id(), rt.name(), rt.capacity(), rt.penaltyPercent(), nights,
-          sum.multiply(BigDecimal.valueOf(rooms))));
     }
     return new QuoteResponse(hotelId, checkIn, checkOut, rooms, guests, offers);
   }

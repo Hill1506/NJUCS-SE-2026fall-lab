@@ -26,6 +26,12 @@ public class RoomTypeDayRepository {
         .findFirst();
   }
 
+  public Optional<RoomTypeDay> findForUpdate(long roomTypeId, LocalDate stayDate) {
+    return jdbc.query("SELECT room_type_id, stay_date, price, total, occupied, stopped "
+        + "FROM room_type_day WHERE room_type_id = ? AND stay_date = ? FOR UPDATE",
+        mapper(), roomTypeId, stayDate).stream().findFirst();
+  }
+
   /** All calendar rows for a hotel's room types over [checkIn, checkOut). */
   public List<RoomTypeDay> findRangeByHotel(long hotelId, LocalDate checkIn, LocalDate checkOut) {
     return jdbc.query(

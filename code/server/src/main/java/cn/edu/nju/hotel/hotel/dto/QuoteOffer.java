@@ -9,4 +9,5 @@ public record QuoteOffer(
     int capacity,
     int penaltyPercent,
     int nights,
+    @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
     BigDecimal totalAmount) {}

@@ -30,12 +30,14 @@ public class RoomTypeDayService {
     if (entries == null || entries.isEmpty()) {
       throw new AuthException(HttpStatus.BAD_REQUEST, "EMPTY_BATCH");
     }
-    for (RoomTypeDayRequest entry : entries) {
+    for (RoomTypeDayRequest entry : entries.stream()
+        .sorted(java.util.Comparator.comparing(RoomTypeDayRequest::stayDate,
+            java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))).toList()) {
       if (entry.stayDate() == null || entry.price() == null
           || entry.price().signum() < 0 || entry.total() < 0) {
         throw new AuthException(HttpStatus.BAD_REQUEST, "INVALID_DAY");
       }
-      Optional<RoomTypeDay> existing = days.find(roomTypeId, entry.stayDate());
+      Optional<RoomTypeDay> existing = days.findForUpdate(roomTypeId, entry.stayDate());
       if (existing.isPresent() && entry.total() < existing.get().occupied()) {
         throw new AuthException(HttpStatus.BAD_REQUEST, "TOTAL_BELOW_OCCUPIED");
       }
