@@ -18,7 +18,6 @@ export function SearchPage({ model }: { model: AppModel }) {
     setGuests,
     offers,
     setOffers,
-    account,
     customer,
     run,
     resetQuote,
@@ -139,14 +138,6 @@ export function SearchPage({ model }: { model: AppModel }) {
           </button>
         </div>
       ))}
-      {!account && (
-        <p>
-          查询无需登录，预订请先登录。
-          <button className="secondary" onClick={() => setPage('login')}>
-            前往登录
-          </button>
-        </p>
-      )}
     </section>
   );
 }

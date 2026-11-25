@@ -36,10 +36,7 @@ export function App() {
     window.scrollTo(0, 0);
   }, [page]);
   const links: { page: Page; label: string }[] = !account
-    ? [
-        { page: 'login', label: '登录 / 注册' },
-        { page: 'search', label: '查询住宿' },
-      ]
+    ? []
     : customer
       ? [
           { page: 'search', label: '查询住宿' },
@@ -77,24 +74,26 @@ export function App() {
           )}
         </div>
       </header>
-      <nav aria-label="主导航">
-        {links.map((link) => (
-          <button
-            key={link.page}
-            aria-current={active === link.page ? 'page' : undefined}
-            disabled={busy}
-            onClick={() => setPage(link.page)}
-          >
-            {link.label}
-          </button>
-        ))}
-      </nav>
+      {account && (
+        <nav aria-label="主导航">
+          {links.map((link) => (
+            <button
+              key={link.page}
+              aria-current={active === link.page ? 'page' : undefined}
+              disabled={busy}
+              onClick={() => setPage(link.page)}
+            >
+              {link.label}
+            </button>
+          ))}
+        </nav>
+      )}
       <p role="status" aria-live="polite" className="notice">
         {busy ? '正在处理…' : message}
       </p>
       <div ref={content} tabIndex={-1} className="page-content" aria-label="当前页面">
         {page === 'login' && !account && <LoginPage model={model} />}
-        {page === 'search' && (!account || customer) && <SearchPage model={model} />}
+        {page === 'search' && customer && <SearchPage model={model} />}
         {page === 'booking' && customer && <BookingPage model={model} />}
         {page === 'orders' && account && account.role !== 'ADMIN' && <OrdersPage model={model} />}
         {page === 'detail' && account && account.role !== 'ADMIN' && (
