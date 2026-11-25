@@ -6,10 +6,8 @@ import cn.edu.nju.hotel.account.dto.LoginRequest;
 import cn.edu.nju.hotel.account.dto.LoginResponse;
 import cn.edu.nju.hotel.account.dto.RegisterRequest;
 import jakarta.validation.Valid;
-import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -83,11 +81,6 @@ public class AuthController {
     Account account =
         accounts.register(request.username(), request.password(), target, request.hotelId());
     return AccountView.of(account);
-  }
-
-  @ExceptionHandler(AuthException.class)
-  public ResponseEntity<Map<String, Object>> handleAuthException(AuthException exception) {
-    return ResponseEntity.status(exception.status()).body(Map.of("error", exception.code()));
   }
 
   private Account authenticate(String authorization) {
