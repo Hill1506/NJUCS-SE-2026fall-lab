@@ -1,1 +1,8 @@
 report.md
+.local/
+code/server/target/
+code/desktop/node_modules/
+code/desktop/dist/
+code/desktop/.cache/
+*.log
+.env
