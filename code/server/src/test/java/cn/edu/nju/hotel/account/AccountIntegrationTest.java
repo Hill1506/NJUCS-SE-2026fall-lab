@@ -38,10 +38,17 @@ class AccountIntegrationTest {
     }
     properties.add("spring.datasource.url", () -> url);
     properties.add("hotel.auth.seed-admin", () -> "false");
+    properties.add("hotel.scheduler.enabled", () -> "false");
   }
 
   @BeforeEach
   void cleanAccounts() {
+    jdbc.update("DELETE FROM request_result");
+    jdbc.update("DELETE FROM stay_detail");
+    jdbc.update("DELETE FROM night_allocation");
+    jdbc.update("DELETE FROM refund");
+    jdbc.update("DELETE FROM payment");
+    jdbc.update("DELETE FROM booking");
     jdbc.update("DELETE FROM login_session");
     jdbc.update("DELETE FROM audit_log");
     jdbc.update("DELETE FROM account");
@@ -196,6 +203,9 @@ class AccountIntegrationTest {
         http.postForEntity("/api/auth/login", new LoginRequest("nobody", "secret123"), Map.class);
     assertThat(unknown.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
     assertThat(unknown.getBody().get("error")).isEqualTo("BAD_CREDENTIALS");
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_log "
+        + "WHERE action='LOGIN_FAILED' AND detail='reason=UNKNOWN_ACCOUNT'", Integer.class))
+        .isEqualTo(1);
   }
 
   @Test
@@ -241,6 +251,9 @@ class AccountIntegrationTest {
     ResponseEntity<Map> locked =
         http.postForEntity("/api/auth/login", new LoginRequest("lockwait", "secret123"), Map.class);
     assertThat(locked.getStatusCode()).isEqualTo(HttpStatus.LOCKED);
+
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_log "
+        + "WHERE action='LOGIN_FAILED' AND detail='reason=LOCKED'", Integer.class)).isEqualTo(1);
 
     // Manually expire the lock to simulate the passage of time.
     jdbc.update(

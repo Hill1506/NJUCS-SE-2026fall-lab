@@ -41,12 +41,21 @@ class HotelIntegrationTest {
     }
     properties.add("spring.datasource.url", () -> url);
     properties.add("hotel.auth.seed-admin", () -> "false");
+    properties.add("hotel.scheduler.enabled", () -> "false");
   }
 
   @BeforeEach
   void cleanState() {
+    jdbc.update("DELETE FROM request_result");
+    jdbc.update("DELETE FROM stay_detail");
+    jdbc.update("DELETE FROM night_allocation");
+    jdbc.update("DELETE FROM refund");
+    jdbc.update("DELETE FROM payment");
+    jdbc.update("DELETE FROM booking");
     jdbc.update("DELETE FROM login_session");
     jdbc.update("DELETE FROM audit_log");
+    jdbc.update("DELETE FROM physical_room");
+    jdbc.update("DELETE FROM room_type_day");
     jdbc.update("DELETE FROM room_type");
     jdbc.update("DELETE FROM account");
     jdbc.update("DELETE FROM hotel");

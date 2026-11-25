@@ -29,6 +29,7 @@ class DatabaseIntegrationTest {
       throw new IllegalStateException("Use verify.ps1 with the isolated hotel_test database");
     }
     properties.add("spring.datasource.url", () -> url);
+    properties.add("hotel.scheduler.enabled", () -> "false");
   }
 
   @Test
@@ -36,7 +37,7 @@ class DatabaseIntegrationTest {
     var response = http.getForEntity("/api/health", HealthController.Health.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getBody().database()).isEqualTo("UP");
-    assertThat(response.getBody().schemaVersion()).isEqualTo("1");
+    assertThat(response.getBody().schemaVersion()).isEqualTo("3");
   }
 
   @Test
