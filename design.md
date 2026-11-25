@@ -20,7 +20,7 @@
 
 ## 2. 组件边界
 
-Electron提供桌面窗口，React/TypeScript由App.tsx按角色切换登录、查询、预订确认、订单列表、订单详情和退款六个页面组件，每次挂载一个页面。useAppModel.ts持有共享会话、报价草稿和幂等请求，页面切换保留未提交预订；退出和认证失效清理相关状态。api.ts调用受限preload桥，main.cjs检查固定API路径和GET/POST方法后访问回环地址Java服务。独立上下文、sandbox和关闭Node集成保持启用，会话令牌只驻留界面内存。后端维护接口保留，但桌面管理界面暂缓。
+Electron提供桌面窗口，React/TypeScript由App.tsx按角色切换登录、查询、预订确认、订单列表、订单详情和退款六个页面组件，每次挂载一个页面；登录页隐藏业务导航，顾客登录后提供查询入口，报价后端公开访问规则保持不变。useAppModel.ts持有共享会话、报价草稿和幂等请求，页面切换保留未提交预订；退出和认证失效清理相关状态。api.ts调用受限preload桥，main.cjs检查固定API路径和GET/POST方法后访问回环地址Java服务。独立上下文、sandbox和关闭Node集成保持启用，会话令牌只驻留界面内存。后端维护接口保留，但桌面管理界面暂缓。
 
 后端使用Java 21 / Spring Boot，RoleInterceptor解析会话和角色；部分认证入口自行校验。Controller处理HTTP，Service判断订单/酒店归属、状态、期限和事务；Repository或少量直接JdbcTemplate调用操作PostgreSQL。AuthExceptionHandler统一响应业务错误，并在业务事务结束后记录越权拒绝。UI隐藏按钮仅辅助展示，授权由服务端执行。
 
