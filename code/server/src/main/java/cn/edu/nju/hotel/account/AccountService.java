@@ -78,10 +78,14 @@ public class AccountService {
     Account account =
         accounts
             .findByUsernameForUpdate(username == null ? "" : username)
-            .orElseThrow(() -> new AuthException(HttpStatus.UNAUTHORIZED, "BAD_CREDENTIALS"));
+            .orElseThrow(() -> {
+              auditLog.record(null, "LOGIN_FAILED", null, "reason=UNKNOWN_ACCOUNT");
+              return new AuthException(HttpStatus.UNAUTHORIZED, "BAD_CREDENTIALS");
+            });
 
     Instant now = clock.instant();
     if (account.isLocked(now)) {
+      auditLog.record(null, "LOGIN_FAILED", account.id(), "reason=LOCKED");
       throw new AuthException(HttpStatus.LOCKED, "LOCKED");
     }
     if (password == null || !passwordEncoder.matches(password, account.passwordHash())) {
