@@ -39,7 +39,9 @@ code/
 │   │   ├── main.cjs                 # 主进程：窗口、IPC
 │   │   └── preload.cjs              # 安全桥
 │   └── src/
-│       ├── main.tsx                 # React 入口
+│       ├── main.tsx / App.tsx       # 入口、外壳及导航
+│       ├── useAppModel.ts           # 共享状态和业务操作
+│       ├── pages/                   # 六个独立业务视图
 │       ├── api.ts                   # HTTP 封装
 │       └── style.css
 │
@@ -77,9 +79,9 @@ React UI → api.ts → window.hotel.xxx (IPC) → electron/main.cjs → fetch
 - 预订：BookingController / BookingService / BookingRepository；支付、酒店决定、取消及退款：BookingLifecycleController / BookingLifecycleService / LifecycleRepository。
 - 超时：BookingExpiryScheduler 复用服务事务。锁顺序为顾客账户、订单、日期递增的日历行；房间分配按 ID 递增锁定。
 - 履约：StayController / StayService；V3 添加实际房间和入住关联，唯一索引保护同一房间的在住分配。
-- 前端：desktop/src/main.tsx 共用业务页面；api.ts 封装请求；electron/main.cjs 和 preload.cjs 提供白名单桥接。
+- 前端：desktop/src/App.tsx 负责导航，pages/ 拆分业务视图，useAppModel.ts 保留共享状态；api.ts 封装请求；electron/main.cjs 和 preload.cjs 提供白名单桥接。
 - 演示数据：DemoSeeder，显式开启并保留已有数据。
-- UML 与详细事务边界见 design.md。原 UI 设计稿按用户要求保留，当前共用页面以源码为准。
+- UML 与详细事务边界见 design.md。原 UI 设计稿按用户要求保留，当前分页面实现以源码为准。
 
 ## 本地产物
 

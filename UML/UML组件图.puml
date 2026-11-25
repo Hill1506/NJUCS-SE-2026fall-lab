@@ -2,7 +2,7 @@
 title CR-006 桌面单体架构 · 当前实现
 skinparam componentStyle rectangle
 package "Electron 桌面应用" {
-  component "React / TypeScript\nmain.tsx 共用角色页面 / 内存会话" as UI
+  component "React / TypeScript\nApp.tsx / pages 角色导航与页面\nuseAppModel.ts 共享状态 / 内存会话" as UI
   component "api.ts\n请求与错误处理" as Client
   component "preload.cjs\n受限 contextBridge" as Bridge
   component "main.cjs\nIPC 路径/方法白名单" as Main

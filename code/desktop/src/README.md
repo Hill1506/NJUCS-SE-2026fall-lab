@@ -2,10 +2,20 @@
 
 | 文件 | 职责 |
 |---|---|
-| `main.tsx` | React 入口 + 根组件 `App` |
-| `api.ts` | 封装 HTTP 调用，自动判断 Electron / 浏览器环境 |
-| `style.css` | 全局样式 |
+| `main.tsx` | 挂载 React 根组件 |
+| `App.tsx` | 公共外壳、角色导航、当前页面切换及焦点管理 |
+| `useAppModel.ts` | 共享内存状态、会话、报价草稿、幂等请求、业务操作与统一错误处理 |
+| `pages/LoginPage.tsx` | 登录和顾客注册 |
+| `pages/SearchPage.tsx` | 酒店查询和房型选择 |
+| `pages/BookingPage.tsx` | 联系人、金额确认、相似订单和改价处理 |
+| `pages/OrdersPage.tsx` | 顾客或本酒店订单列表 |
+| `pages/OrderDetailPage.tsx` | 订单详情、支付取消、酒店接单和入住退房清洁 |
+| `pages/RefundsPage.tsx` | 管理员退款列表和失败重试 |
+| `api.ts` | 统一请求、响应类型与错误封装 |
+| `style.css` | 简洁共用样式和窄窗口适配 |
 
-当前轻量实现集中于 main.tsx，覆盖注册登录、查询下单、订单履约和退款处理；会话仅保存在 React 内存。
+App 使用 Page 联合类型和 React 状态切换组件，每次只挂载一个业务页面，无额外路由依赖。页面通过 model 属性使用共享状态，切换页面保留预订草稿和原幂等请求号；退出登录或认证失效清除会话相关数据。下单成功自动进入详情，详情可返回列表。
 
-约束：本目录代码在 Chromium 渲染进程运行，**不能用 Node API**，跨域或特权操作走 `window.hotel.xxx` IPC。
+所有角色共用登录入口。顾客拥有查询及订单导航；前台和经理进入酒店订单；管理员进入退款处理。服务端独立校验角色和数据归属。连接状态放在底部折叠区。
+
+渲染进程通过受限 window.hotel 桥访问后端，Node API 保持关闭。会话仅保存在内存，页面刷新或应用关闭后需要重新登录。

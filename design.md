@@ -20,7 +20,7 @@
 
 ## 2. 组件边界
 
-Electron提供桌面窗口，React/TypeScript共用登录、查询和订单页面，按角色显示操作；管理员使用退款页面。api.ts调用受限preload桥，main.cjs检查固定API路径和GET/POST方法后访问回环地址Java服务。独立上下文、sandbox和关闭Node集成保持启用，会话令牌只驻留界面内存。后端维护接口保留，但桌面管理界面暂缓。
+Electron提供桌面窗口，React/TypeScript由App.tsx按角色切换登录、查询、预订确认、订单列表、订单详情和退款六个页面组件，每次挂载一个页面。useAppModel.ts持有共享会话、报价草稿和幂等请求，页面切换保留未提交预订；退出和认证失效清理相关状态。api.ts调用受限preload桥，main.cjs检查固定API路径和GET/POST方法后访问回环地址Java服务。独立上下文、sandbox和关闭Node集成保持启用，会话令牌只驻留界面内存。后端维护接口保留，但桌面管理界面暂缓。
 
 后端使用Java 21 / Spring Boot，RoleInterceptor解析会话和角色；部分认证入口自行校验。Controller处理HTTP，Service判断订单/酒店归属、状态、期限和事务；Repository或少量直接JdbcTemplate调用操作PostgreSQL。AuthExceptionHandler统一响应业务错误，并在业务事务结束后记录越权拒绝。UI隐藏按钮仅辅助展示，授权由服务端执行。
 
@@ -43,7 +43,7 @@ Java路径前缀为 `code/server/src/main/java/cn/edu/nju/hotel/`，迁移位于
 | AuditLog | audit_log、AuditLogRepository、AuthExceptionHandler | 成功事件与业务同事务；拒绝记录在回滚后写入 |
 | 支付/确认/取消/超时 | BookingLifecycleController、BookingLifecycleService、LifecycleRepository | 复用锁定和库存释放，退款金额来自支付或订单快照 |
 | 入住/退房/清洁 | StayController、StayService | 前台本酒店整单操作，身份核验保存确认审计，不保存证件号 |
-| 桌面交互 | main.tsx、api.ts、main.cjs、preload.cjs | 共用表单和订单页面，支持相似提示、改价确认与重试。退出和认证失效共用清理逻辑，丢弃订单、房态操作和待重试草稿等会话数据 |
+| 桌面交互 | App.tsx、pages/、useAppModel.ts、api.ts、main.cjs、preload.cjs | 组件导航与独立业务页面，支持相似提示、改价确认与重试。退出和认证失效共用清理逻辑，丢弃订单、房态操作和待重试草稿等会话数据 |
 
 类图中的组合和基数表示业务语义，应用事务保证一单1～3条房间明细及每晚占用；数据库未使用级联删除实现组合。部分唯一索引只限制CHECKED_IN明细，使物理房间可以关联多条历史明细。
 
