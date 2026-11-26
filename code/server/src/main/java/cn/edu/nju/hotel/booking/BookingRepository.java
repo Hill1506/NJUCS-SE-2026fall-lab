@@ -1,5 +1,6 @@
 package cn.edu.nju.hotel.booking;
 
+import cn.edu.nju.hotel.booking.dto.BookingView;
 import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -17,6 +18,16 @@ public class BookingRepository {
 
   public BookingRepository(JdbcTemplate jdbc) {
     this.jdbc = jdbc;
+  }
+
+  /** Attach the persisted refund outcome to current cancelled-order views. */
+  public BookingView view(Booking booking) {
+    if (booking.state() != BookingState.CANCELLED) {
+      return BookingView.of(booking);
+    }
+    return jdbc.query("SELECT state, amount FROM refund WHERE booking_id = ?",
+        (rs, row) -> BookingView.of(booking, rs.getString("state"), rs.getBigDecimal("amount")),
+        booking.id()).stream().findFirst().orElseGet(() -> BookingView.of(booking));
   }
 
   public void lockCustomer(long accountId) {

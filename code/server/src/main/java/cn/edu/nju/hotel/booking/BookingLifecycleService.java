@@ -46,7 +46,7 @@ public class BookingLifecycleService {
       throw new AuthException(HttpStatus.FORBIDDEN, "FORBIDDEN");
     }
     if (lifecycle.hasPayment(bookingId)) {
-      return BookingView.of(booking);
+      return bookings.view(booking);
     }
     requireState(booking, BookingState.PENDING_PAYMENT);
     Instant now = clock.instant();
@@ -77,7 +77,7 @@ public class BookingLifecycleService {
     }
     Boolean previousDecision = lifecycle.hotelDecision(bookingId);
     if (previousDecision != null && previousDecision == accept) {
-      return BookingView.of(booking);
+      return bookings.view(booking);
     }
     requireState(booking, BookingState.PENDING_CONFIRM);
     Instant now = clock.instant();
@@ -101,7 +101,7 @@ public class BookingLifecycleService {
       throw new AuthException(HttpStatus.FORBIDDEN, "FORBIDDEN");
     }
     if (booking.state() == BookingState.CANCELLED) {
-      return BookingView.of(booking);
+      return bookings.view(booking);
     }
     if (booking.state() != BookingState.PENDING_PAYMENT
         && booking.state() != BookingState.PENDING_CONFIRM && booking.state() != BookingState.CONFIRMED) {
@@ -191,7 +191,7 @@ public class BookingLifecycleService {
   }
 
   BookingView bookingView(long id) {
-    return BookingView.of(bookings.findById(id).orElseThrow());
+    return bookings.view(bookings.findById(id).orElseThrow());
   }
 
   private static void requireState(Booking booking, BookingState state) {

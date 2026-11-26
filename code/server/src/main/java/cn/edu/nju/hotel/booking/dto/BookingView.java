@@ -22,13 +22,20 @@ public record BookingView(
     Instant createdAt,
     Instant deadline,
     Instant cancelDeadline,
-    int penaltyPercent) {
+    int penaltyPercent,
+    String refundState,
+    @com.fasterxml.jackson.annotation.JsonFormat(shape = com.fasterxml.jackson.annotation.JsonFormat.Shape.STRING)
+    BigDecimal refundAmount) {
   private static String maskPhone(String phone) {
     return phone.length() >= 8 ? phone.substring(0, 3) + "****"
         + phone.substring(phone.length() - 4) : "****";
   }
 
   public static BookingView of(Booking booking) {
+    return of(booking, null, null);
+  }
+
+  public static BookingView of(Booking booking, String refundState, BigDecimal refundAmount) {
     return new BookingView(
         booking.id(),
         booking.accountId(),
@@ -45,6 +52,8 @@ public record BookingView(
         booking.createdAt(),
         booking.deadline(),
         booking.cancelDeadline(),
-        booking.penaltyPercent());
+        booking.penaltyPercent(),
+        refundState,
+        refundAmount);
   }
 }

@@ -47,7 +47,18 @@ export function OrdersPage({ model }: { model: AppModel }) {
                 <td>
                   {b.rooms} / ¥{b.amount}
                 </td>
-                <td>{states[b.state] || b.state}</td>
+                <td>
+                  {states[b.state] || b.state}
+                  {b.refundState && (
+                    <div>
+                      {b.refundState === 'FAILED'
+                        ? '退款失败，待重试'
+                        : b.refundState === 'COMPLETED'
+                          ? '退款已完成'
+                          : '退款处理中'}
+                    </div>
+                  )}
+                </td>
                 <td>
                   <button
                     disabled={busy}

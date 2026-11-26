@@ -392,7 +392,21 @@ class BookingLifecycleIntegrationTest {
     Fixture f = seedBooking("alice");
     pay(f);
     var customer = accounts.findById(f.owner().id()).orElseThrow();
-    lifecycle.cancelByCustomer(customer, f.bookingId(), true);
+    var cancelled = post(f, "cancel", f.owner(), Map.of("simulateRefundFailure", true), BookingView.class);
+    assertState(cancelled, "CANCELLED");
+    assertThat(cancelled.getBody().refundState()).isEqualTo("FAILED");
+    assertThat(cancelled.getBody().refundAmount()).isEqualByComparingTo(AMOUNT);
+    HttpHeaders customerHeaders = new HttpHeaders();
+    customerHeaders.setBearerAuth(f.owner().token());
+    var detail = http.exchange("/api/bookings/" + f.bookingId(), org.springframework.http.HttpMethod.GET,
+        new HttpEntity<>(customerHeaders), BookingView.class);
+    assertThat(detail.getBody().refundState()).isEqualTo("FAILED");
+    var list = http.exchange("/api/bookings/mine", org.springframework.http.HttpMethod.GET,
+        new HttpEntity<>(customerHeaders), BookingView[].class);
+    assertThat(list.getBody()).anySatisfy(view -> {
+      assertThat(view.id()).isEqualTo(f.bookingId());
+      assertThat(view.refundState()).isEqualTo("FAILED");
+    });
     assertThat(jdbc.queryForObject("SELECT state FROM refund WHERE booking_id=?", String.class,
         f.bookingId())).isEqualTo("FAILED");
     assertInventory(f, 0, true);
@@ -403,6 +417,10 @@ class BookingLifecycleIntegrationTest {
     lifecycle.retryRefund(accounts.findById(admin.id()).orElseThrow(), f.bookingId());
     assertThat(jdbc.queryForObject("SELECT state FROM refund WHERE booking_id=?", String.class,
         f.bookingId())).isEqualTo("COMPLETED");
+    var refreshed = http.exchange("/api/bookings/" + f.bookingId(), org.springframework.http.HttpMethod.GET,
+        new HttpEntity<>(customerHeaders), BookingView.class);
+    assertThat(refreshed.getBody().refundState()).isEqualTo("COMPLETED");
+    assertThat(refreshed.getBody().refundAmount()).isEqualByComparingTo(AMOUNT);
     assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_log WHERE action='REFUND_COMPLETED'",
         Integer.class)).isEqualTo(1);
     assertThat(jdbc.queryForObject("SELECT count(*) FROM audit_log WHERE action='REFUND_FAILED'",

@@ -20,6 +20,8 @@ export interface Booking {
   state: string;
   contactName: string;
   phone: string;
+  refundState: string | null;
+  refundAmount: string | null;
   cancelDeadline: string;
   penaltyPercent: number;
 }

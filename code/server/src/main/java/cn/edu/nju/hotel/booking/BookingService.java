@@ -109,7 +109,7 @@ public class BookingService {
       List<Booking> similar = bookings.findActiveOverlapping(
           caller.id(), req.roomTypeId(), req.checkIn(), req.checkOut());
       if (!similar.isEmpty()) {
-        List<BookingView> existing = similar.stream().map(BookingView::of).toList();
+        List<BookingView> existing = similar.stream().map(bookings::view).toList();
         throw reject(caller, requestId, fingerprint, Map.of(
             "error", "SIMILAR_EXISTS", "existingBookings", existing));
       }
@@ -157,7 +157,7 @@ public class BookingService {
     }
 
     Booking booking = bookings.findById(bookingId).orElseThrow();
-    BookingView view = BookingView.of(booking);
+    BookingView view = bookings.view(booking);
     bookings.saveIdempotentResult(
         caller.id(), requestId, fingerprint, writeJson(view), now);
     auditLog.record(caller.id(), "BOOKING_CREATED", bookingId, "state=PENDING_PAYMENT");
@@ -166,7 +166,7 @@ public class BookingService {
 
   public List<BookingView> listMine(Account caller) {
     return (caller.role().requiresHotel() ? bookings.findForHotel(caller.hotelId())
-        : bookings.findByAccount(caller.id())).stream().map(BookingView::of).toList();
+        : bookings.findByAccount(caller.id())).stream().map(bookings::view).toList();
   }
 
   public BookingView getById(Account caller, long bookingId) {
@@ -175,7 +175,7 @@ public class BookingService {
     if (!canRead(caller, booking)) {
       throw new AuthException(HttpStatus.FORBIDDEN, "FORBIDDEN");
     }
-    return BookingView.of(booking);
+    return bookings.view(booking);
   }
 
   private boolean canRead(Account caller, Booking booking) {

@@ -20,6 +20,7 @@ export function OrderDetailPage({ model }: { model: AppModel }) {
     staff,
     run,
     action,
+    setSelected,
   } = model;
   if (!account || !selected) return null;
   return (
@@ -28,6 +29,17 @@ export function OrderDetailPage({ model }: { model: AppModel }) {
         ← 返回订单列表
       </button>
       <h2>订单详情</h2>
+      <button
+        className="secondary"
+        disabled={busy}
+        onClick={() =>
+          void run(async () => {
+            setSelected(await api(`/api/bookings/${selected.id}`, 'GET', undefined, token));
+          })
+        }
+      >
+        刷新订单
+      </button>
       <article>
         <h3>
           订单 #{selected.id} · {states[selected.state]}
@@ -35,6 +47,15 @@ export function OrderDetailPage({ model }: { model: AppModel }) {
         <p>
           {selected.contactName} · {selected.phone} · ¥{selected.amount}
         </p>
+        {selected.refundState && (
+          <p role="status">
+            {selected.refundState === 'FAILED'
+              ? `退款失败 · 应退 ¥${selected.refundAmount}，等待管理员重试。订单已取消，退款尚未完成。`
+              : selected.refundState === 'COMPLETED'
+                ? `退款已完成 · ¥${selected.refundAmount}`
+                : `退款处理中 · ¥${selected.refundAmount}`}
+          </p>
+        )}
         <p>
           免费取消截止：
           {new Date(selected.cancelDeadline).toLocaleString('zh-CN', {
