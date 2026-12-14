@@ -53,12 +53,20 @@ jobs:
           HOTEL_DB_PASSWORD: hotel_ci_only
           HOTEL_DB_URL: jdbc:postgresql://127.0.0.1:5432/hotel_test
           HOTEL_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/hotel_test
-        run: sh ./mvnw -B -ntp -DfailIfNoTests=true verify
+        shell: bash
+        run: |
+          set -o pipefail
+          mvn --version
+          if ! mvn -B -ntp -DfailIfNoTests=true verify 2>&1 | tee "$RUNNER_TEMP/maven.log"; then
+            grep -m 6 '^\[ERROR\]' "$RUNNER_TEMP/maven.log" | sed 's/^/::error::/' || true
+            exit 1
+          fi
+          grep -E '^\[INFO\] (Tests run: [0-9]+, Failures: 0, Errors: 0, Skipped: [0-9]+$|You have [0-9]+ Checkstyle violations\.|BUILD SUCCESS)' "$RUNNER_TEMP/maven.log" >> "$GITHUB_STEP_SUMMARY"
 
       # 即使测试失败也保留各测试类的文本结果，不上传数据库或完整环境变量。
       - name: Save JUnit test reports
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && hashFiles('code/server/target/surefire-reports/*.txt') != ''
+        uses: actions/upload-artifact@v6
         with:
           name: junit-reports
           path: code/server/target/surefire-reports/*.txt
