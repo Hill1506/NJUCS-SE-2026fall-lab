@@ -23,8 +23,18 @@ public class RoomTypeRepository {
   }
 
   public Optional<RoomType> findById(long id) {
+    return findById(id, false);
+  }
+
+  // Serialize calendar writers even when a day does not yet exist to lock.
+  Optional<RoomType> lockForCalendar(long id) {
+    return findById(id, true);
+  }
+
+  private Optional<RoomType> findById(long id, boolean lock) {
     return jdbc.query(
-            "SELECT id, hotel_id, name, capacity, penalty_percent FROM room_type WHERE id = ?",
+            "SELECT id, hotel_id, name, capacity, penalty_percent FROM room_type WHERE id = ?"
+                + (lock ? " FOR NO KEY UPDATE" : ""),
             mapper(),
             id)
         .stream()

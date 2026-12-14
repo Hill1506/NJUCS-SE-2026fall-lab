@@ -8,4 +8,9 @@ import java.time.LocalDate;
 public record RoomTypeDayRequest(
     @NotNull LocalDate stayDate,
     @NotNull BigDecimal price,
-    @Min(0) int total) {}
+    @Min(0) int total,
+    String reason) {
+  public RoomTypeDayRequest(LocalDate stayDate, BigDecimal price, int total) {
+    this(stayDate, price, total, null);
+  }
+}

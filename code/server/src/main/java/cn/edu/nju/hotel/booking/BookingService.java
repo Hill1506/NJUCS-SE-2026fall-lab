@@ -5,6 +5,8 @@ import cn.edu.nju.hotel.account.AuditLogRepository;
 import cn.edu.nju.hotel.account.AuthException;
 import cn.edu.nju.hotel.booking.dto.BookingView;
 import cn.edu.nju.hotel.booking.dto.CreateBookingRequest;
+import cn.edu.nju.hotel.hotel.Hotel;
+import cn.edu.nju.hotel.hotel.HotelService;
 import cn.edu.nju.hotel.hotel.RoomType;
 import cn.edu.nju.hotel.hotel.RoomTypeDay;
 import cn.edu.nju.hotel.hotel.RoomTypeDayRepository;
@@ -37,6 +39,7 @@ public class BookingService {
   private static final Duration CANCEL_FREE_WINDOW = Duration.ofHours(24);
 
   private final BookingRepository bookings;
+  private final HotelService hotels;
   private final RoomTypeRepository roomTypes;
   private final RoomTypeDayRepository days;
   private final Clock clock;
@@ -45,12 +48,14 @@ public class BookingService {
 
   public BookingService(
       BookingRepository bookings,
+      HotelService hotels,
       RoomTypeRepository roomTypes,
       RoomTypeDayRepository days,
       Clock clock,
       ObjectMapper json,
       AuditLogRepository auditLog) {
     this.bookings = bookings;
+    this.hotels = hotels;
     this.roomTypes = roomTypes;
     this.days = days;
     this.clock = clock;
@@ -204,7 +209,10 @@ public class BookingService {
 
   private String buildSnapshot(
       RoomType roomType, List<RoomTypeDay> nights, CreateBookingRequest req, BigDecimal amount) {
+    Hotel hotel = hotels.requireById(roomType.hotelId());
     return writeJson(Map.of(
+        "hotelName", hotel.name(),
+        "hotelAddress", hotel.address(),
         "roomTypeName", roomType.name(),
         "capacity", roomType.capacity(),
         "penaltyPercent", roomType.penaltyPercent(),

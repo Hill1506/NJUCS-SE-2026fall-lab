@@ -1,0 +1,65 @@
+name: Hotel CI
+
+# 每次推送、向 main 发起或更新 PR 时运行，也可从 Actions 页面手动触发。
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Java 21 · PostgreSQL 17 · Maven verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # 每次任务使用新的临时数据库。这里的测试凭据仅在本次任务内使用。
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: hotel
+          POSTGRES_PASSWORD: hotel_ci_only
+          POSTGRES_DB: hotel_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hotel -d hotel_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - name: Check out the triggering commit
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - name: Set up Temurin JDK 21 and Maven cache
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: code/server/pom.xml
+
+      # 不指定 -Dtest，执行所有单元及集成测试。verify 同时执行 Checkstyle。
+      - name: Run all unit tests, integration tests and Checkstyle
+        working-directory: code/server
+        env:
+          HOTEL_DB_USER: hotel
+          HOTEL_DB_PASSWORD: hotel_ci_only
+          HOTEL_DB_URL: jdbc:postgresql://127.0.0.1:5432/hotel_test
+          HOTEL_TEST_DB_URL: jdbc:postgresql://127.0.0.1:5432/hotel_test
+        run: sh ./mvnw -B -ntp -DfailIfNoTests=true verify
+
+      # 即使测试失败也保留各测试类的文本结果，不上传数据库或完整环境变量。
+      - name: Save JUnit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: junit-reports
+          path: code/server/target/surefire-reports/*.txt
+          if-no-files-found: error

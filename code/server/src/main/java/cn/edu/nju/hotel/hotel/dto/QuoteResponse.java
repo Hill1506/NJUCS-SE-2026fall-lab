@@ -9,4 +9,8 @@ public record QuoteResponse(
     LocalDate checkOut,
     int rooms,
     int guests,
-    List<QuoteOffer> offers) {}
+    List<QuoteOffer> offers) {
+  public QuoteResponse {
+    offers = List.copyOf(offers);
+  }
+}

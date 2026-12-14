@@ -11,6 +11,8 @@ import cn.edu.nju.hotel.booking.dto.BookingView;
 import cn.edu.nju.hotel.booking.dto.CreateBookingRequest;
 import cn.edu.nju.hotel.hotel.dto.HotelRequest;
 import cn.edu.nju.hotel.hotel.dto.HotelView;
+import cn.edu.nju.hotel.hotel.dto.QuoteOffer;
+import cn.edu.nju.hotel.hotel.dto.QuoteResponse;
 import cn.edu.nju.hotel.hotel.dto.RoomTypeDayRequest;
 import cn.edu.nju.hotel.hotel.dto.RoomTypeRequest;
 import cn.edu.nju.hotel.hotel.dto.RoomTypeView;
@@ -415,6 +417,225 @@ class BookingIntegrationTest {
     assertThat(post(token, key, request(f, false, "700")).getStatusCode().value()).isEqualTo(200);
   }
 
+  // Follow the public quote through booking and check committed state from a separate connection.
+  @Test
+  void quoteFlowReplaysOnceAndCancellationRestoresAvailability() {
+    Fixture f = seedFixture();
+    String token = loginCustomer("alice");
+    var offer = quotedOffer(f, "2100.00");
+    String key = UUID.randomUUID().toString();
+    var first = bookOffer(token, key, offer);
+    assertThat(first.state()).isEqualTo("PENDING_PAYMENT");
+    assertThat(occupied(f)).containsExactly(3, 3);
+    assertThat(offers(f)).isEmpty();
+
+    var replay = bookOffer(token, key, offer);
+    assertThat(replay.id()).isEqualTo(first.id());
+    assertThat(occupied(f)).containsExactly(3, 3);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM booking", Integer.class)).isEqualTo(1);
+    assertThat(jdbc.queryForObject("SELECT amount FROM booking WHERE id=?",
+        BigDecimal.class, first.id())).isEqualByComparingTo(offer.totalAmount());
+    assertThat(jdbc.queryForList("SELECT rooms FROM night_allocation WHERE booking_id=? "
+        + "AND NOT released ORDER BY stay_date", Integer.class, first.id())).containsExactly(3, 3);
+    System.out.printf("IT01 quote=%s order=%s replaySameId=%b occupied=%s%n",
+        offer.totalAmount(), first.amount(), replay.id().equals(first.id()), occupied(f));
+
+    var cancelled = http.exchange("/api/bookings/" + first.id() + "/cancel", HttpMethod.POST,
+        new HttpEntity<>(Map.of(), bearerHeaders(token)), BookingView.class);
+    assertThat(cancelled.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(cancelled.getBody().state()).isEqualTo("CANCELLED");
+    assertThat(occupied(f)).containsExactly(0, 0);
+    assertThat(jdbc.queryForObject("SELECT count(*) FROM night_allocation "
+        + "WHERE booking_id=? AND released", Integer.class, first.id())).isEqualTo(2);
+    var restored = quotedOffer(f, "2100.00");
+    System.out.printf("IT01 cancel=%s occupied=%s restoredQuote=%s%n",
+        cancelled.getBody().state(), occupied(f), restored.totalAmount());
+  }
+
+  @Test
+  void quoteFlowRejectsStalePriceAndAcceptsFreshQuote() {
+    Fixture f = seedFixture();
+    String token = loginCustomer("alice");
+    var old = quotedOffer(f, "2100.00");
+    upsertDay(f.managerToken, f.roomTypeId, CHECK_IN.plusDays(1), "450.00", 5);
+    var conflict = rejectOldQuote(f, token, old, "PRICE_CHANGED");
+    var fresh = quotedOffer(f, "2250.00");
+    assertThat(new BigDecimal(conflict.path("currentAmount").asText()))
+        .isEqualByComparingTo(fresh.totalAmount());
+    var accepted = bookOffer(token, UUID.randomUUID().toString(), fresh);
+    assertThat(occupied(f)).containsExactly(3, 3);
+    System.out.printf("IT02 oldQuote=%s newQuote=%s order=%s occupied=%s%n",
+        old.totalAmount(), fresh.totalAmount(), accepted.amount(), occupied(f));
+  }
+
+  @Test
+  void quoteFlowRejectsLastNightShortageWithoutPartialReservation() {
+    Fixture f = seedFixture();
+    String token = loginCustomer("alice");
+    var old = quotedOffer(f, "2100.00");
+    upsertDay(f.managerToken, f.roomTypeId, CHECK_IN.plusDays(1), "400.00", 2);
+    assertThat(offers(f)).isEmpty();
+    rejectOldQuote(f, token, old, "INSUFFICIENT_STOCK");
+    assertThat(jdbc.queryForList("SELECT total FROM room_type_day WHERE room_type_id=? "
+        + "ORDER BY stay_date", Integer.class, f.roomTypeId)).containsExactly(5, 2);
+    System.out.printf("IT03 remainingOffers=%d occupied=%s%n", offers(f).size(), occupied(f));
+  }
+
+  private List<QuoteOffer> offers(Fixture f) {
+    var response = http.getForEntity("/api/hotels/{id}/quote?checkIn={in}&checkOut={out}"
+        + "&rooms=3&guests=3", QuoteResponse.class, f.hotelId, CHECK_IN, CHECK_OUT);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    return response.getBody().offers();
+  }
+
+  private QuoteOffer quotedOffer(Fixture f, String expected) {
+    var quotes = offers(f);
+    assertThat(quotes).hasSize(1);
+    var offer = quotes.get(0);
+    assertThat(offer.roomTypeId()).isEqualTo(f.roomTypeId);
+    assertThat(offer.nights()).isEqualTo(2);
+    assertThat(offer.totalAmount()).isEqualByComparingTo(expected);
+    return offer;
+  }
+
+  private CreateBookingRequest fromOffer(QuoteOffer offer) {
+    return new CreateBookingRequest(offer.roomTypeId(), CHECK_IN, CHECK_OUT, 3, 3,
+        "Guest", "13800000000", "Guest,Other,Third", false, offer.totalAmount());
+  }
+
+  private BookingView bookOffer(String token, String key, QuoteOffer offer) {
+    var response = http.exchange("/api/bookings", HttpMethod.POST,
+        new HttpEntity<>(fromOffer(offer), authHeaders(token, key)), BookingView.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(response.getBody().amount()).isEqualByComparingTo(offer.totalAmount());
+    return response.getBody();
+  }
+
+  private List<Integer> occupied(Fixture f) {
+    return jdbc.queryForList("SELECT occupied FROM room_type_day WHERE room_type_id=? "
+        + "ORDER BY stay_date", Integer.class, f.roomTypeId);
+  }
+
+  private com.fasterxml.jackson.databind.JsonNode rejectOldQuote(
+      Fixture f, String token, QuoteOffer offer, String error) {
+    var response = http.exchange("/api/bookings", HttpMethod.POST,
+        new HttpEntity<>(fromOffer(offer), authHeaders(token, UUID.randomUUID().toString())),
+        com.fasterxml.jackson.databind.JsonNode.class);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+    assertThat(response.getBody().path("error").asText()).isEqualTo(error);
+    assertThat(occupied(f)).containsExactly(0, 0);
+    for (String table : List.of("booking", "night_allocation", "stay_detail")) {
+      assertThat(jdbc.queryForObject("SELECT count(*) FROM " + table, Integer.class)).isZero();
+    }
+    int saved = jdbc.queryForObject("SELECT count(*) FROM request_result WHERE result->>'error'=?",
+        Integer.class, error);
+    assertThat(saved).isEqualTo(1);
+    System.out.printf("REJECT HTTP=%d error=%s occupied=%s cached=%d%n",
+        response.getStatusCode().value(), error, occupied(f), saved);
+    return response.getBody();
+  }
+
+  @Test
+  void snapshotKeepsOriginalHotel() {
+    var f = seedFixture();
+    var booking = bookOffer(loginCustomer("alice"), UUID.randomUUID().toString(),
+        quotedOffer(f, "2100.00"));
+    String sql = "SELECT snapshot::text FROM booking WHERE id=?";
+    String original = jdbc.queryForObject(sql, String.class, booking.id());
+    var updated = http.exchange("/api/admin/hotels/" + f.hotelId, HttpMethod.PUT,
+        new HttpEntity<>(new HotelRequest("New Hotel", "上海", "New Road"),
+            bearerHeaders(login("root", "admin123"))), HotelView.class);
+    assertThat(updated.getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(updated.getBody().name()).isEqualTo("New Hotel");
+    assertThat(updated.getBody().address()).isEqualTo("New Road");
+    assertThat(jdbc.queryForObject(sql, String.class, booking.id())).isEqualTo(original);
+    assertThat(jdbc.queryForMap("SELECT snapshot->>'hotelName' AS name, "
+        + "snapshot->>'hotelAddress' AS address FROM booking WHERE id=?", booking.id()))
+        .containsEntry("name", "测试酒店")
+        .containsEntry("address", "中山路");
+  }
+
+  private ResponseEntity<String> adjustCalendar(Fixture f, List<Map<String, Object>> entries) {
+    return http.exchange("/api/manager/room-types/" + f.roomTypeId + "/days", HttpMethod.POST,
+        new HttpEntity<>(entries, bearerHeaders(f.managerToken)), String.class);
+  }
+
+  private int calendarLogCount(Fixture f) {
+    return jdbc.queryForObject("SELECT count(*) FROM audit_log "
+        + "WHERE action='ROOM_DAY_UPDATED' AND target_id=?", Integer.class, f.roomTypeId);
+  }
+
+  @Test
+  void calendarAuditRecordsManagerAndActualChanges() throws Exception {
+    var f = seedFixture();
+    var update = List.of(Map.<String, Object>of("stayDate", CHECK_IN, "price", "120.125",
+        "total", 4, "reason", "其他渠道占用"));
+    assertThat(adjustCalendar(f, update).getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(calendarLogCount(f)).isEqualTo(1);
+    String detail = jdbc.queryForObject("SELECT l.detail FROM audit_log l JOIN account a "
+        + "ON a.id=l.actor_id WHERE a.username='managerA' AND l.action='ROOM_DAY_UPDATED' "
+        + "AND l.target_id=? AND l.occurred_at IS NOT NULL", String.class, f.roomTypeId);
+    var audit = new com.fasterxml.jackson.databind.ObjectMapper().readTree(detail);
+    assertThat(audit.path("date").asText()).isEqualTo(CHECK_IN.toString());
+    assertThat(audit.path("reason").asText()).isEqualTo("其他渠道占用");
+    assertThat(audit.at("/before/price").decimalValue()).isEqualByComparingTo("300.00");
+    assertThat(audit.at("/before/total").asInt()).isEqualTo(5);
+    assertThat(audit.at("/after/price").decimalValue()).isEqualByComparingTo("120.13");
+    assertThat(audit.at("/after/total").asInt()).isEqualTo(4);
+    assertThat(adjustCalendar(f, update).getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(calendarLogCount(f)).isEqualTo(1);
+  }
+
+  @Test
+  void calendarAuditRejectsMissingReasonWithoutChangingPrice() {
+    var f = seedFixture();
+    var change = adjustCalendar(f, List.of(Map.of("stayDate", CHECK_IN, "price", "320", "total", 5)));
+    assertThat(change.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(change.getBody()).contains("MISSING_ADJUSTMENT_REASON");
+    quotedOffer(f, "2100.00");
+    assertThat(calendarLogCount(f)).isZero();
+  }
+
+  @Test
+  void calendarAuditRollsBackWithInvalidSecondDay() {
+    var f = seedFixture();
+    bookOffer(loginCustomer("alice"), UUID.randomUUID().toString(), quotedOffer(f, "2100.00"));
+    var result = adjustCalendar(f, List.of(
+        Map.of("stayDate", CHECK_IN, "price", "500", "total", 4, "reason", "季节调整"),
+        Map.of("stayDate", CHECK_IN.plusDays(1), "price", "400", "total", 2, "reason", "维修")));
+    assertThat(result.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(result.getBody()).contains("TOTAL_BELOW_OCCUPIED");
+    assertThat(calendarLogCount(f)).isZero();
+    assertThat(jdbc.queryForObject("SELECT price FROM room_type_day WHERE room_type_id=? "
+        + "AND stay_date=?", BigDecimal.class, f.roomTypeId, CHECK_IN)).isEqualByComparingTo("300");
+    assertThat(occupied(f)).containsExactly(3, 3);
+  }
+
+  @Test
+  void calendarAuditAcceptsInitialDayWithoutReason() throws Exception {
+    var f = seedFixture();
+    var first = adjustCalendar(f, List.of(Map.of("stayDate", CHECK_OUT, "price", "200", "total", 2)));
+    assertThat(first.getStatusCode()).isEqualTo(HttpStatus.OK);
+    String detail = jdbc.queryForObject("SELECT detail FROM audit_log WHERE target_id=? "
+        + "AND action='ROOM_DAY_CREATED' AND detail::jsonb->>'date'=?",
+        String.class, f.roomTypeId, CHECK_OUT.toString());
+    var log = new com.fasterxml.jackson.databind.ObjectMapper().readTree(detail);
+    assertThat(log.path("before").isNull()).isTrue();
+    assertThat(log.at("/after/total").asInt()).isEqualTo(2);
+    assertThat(log.path("reason").asText()).isEqualTo("首次建档");
+  }
+
+  @Test
+  void calendarAuditRejectsOversizeDetailWithoutTruncation() {
+    var f = seedFixture();
+    var change = adjustCalendar(f, List.of(Map.of("stayDate", CHECK_IN, "price", "300",
+        "total", 2, "reason", "长".repeat(300))));
+    assertThat(change.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(change.getBody()).contains("ADJUSTMENT_REASON_TOO_LONG");
+    assertThat(calendarLogCount(f)).isZero();
+    quotedOffer(f, "2100.00");
+  }
+
   // ----- fixture -----
 
   private Fixture seedFixture() {
@@ -462,12 +683,13 @@ class BookingIntegrationTest {
 
   private void upsertDay(
       String managerToken, long roomTypeId, LocalDate date, String price, int total) {
-    http.exchange("/api/manager/room-types/" + roomTypeId + "/days",
+    var response = http.exchange("/api/manager/room-types/" + roomTypeId + "/days",
         HttpMethod.POST,
         new HttpEntity<>(
-            List.of(new RoomTypeDayRequest(date, new BigDecimal(price), total)),
+            List.of(new RoomTypeDayRequest(date, new BigDecimal(price), total, "测试日历调整")),
             bearerHeaders(managerToken)),
         Void.class);
+    assertThat(response.getStatusCode().is2xxSuccessful()).isTrue();
   }
 
   private void registerCustomer(String username) {

@@ -91,6 +91,18 @@ Java 21 / Spring Boot 3.5.16 / Flyway 11.20.3 / Maven 3.9.9；PostgreSQL 17.4；
 
 原开发版本的指纹算法已调整，旧开发请求号可能返回参数冲突；请为新的演示操作生成新号，已有订单和数据库保留。
 
+## 日历调整与订单快照
+
+经理通过 `POST /api/manager/room-types/{id}/days` 提交日历数组。修改已有日期的价格或总库存时，每个变更项都要填写非空的 `reason`。首次建档可省略原因。未改变存储值的重复提交不会新增调整日志。
+
+~~~json
+[{"stayDate":"2027-01-01","price":320.00,"total":4,"reason":"其他渠道占用"}]
+~~~
+
+原因缺失返回 HTTP 400 和 `MISSING_ADJUSTMENT_REASON`。完整审计明细 JSON 超过数据库的 300 字符限制时返回 HTTP 400 和 `ADJUSTMENT_REASON_TOO_LONG`。任一日期失败会回滚整批日历和审计写入。
+
+新订单的 `booking.snapshot` 保留成交时的 `hotelName` 和 `hotelAddress`。旧订单原有快照保持不变。
+
 ## 支付、酒店决定与超时
 
 - `POST /api/bookings/{id}/pay`：顾客只能支付自己的订单，请求体 `{"simulateFailure":false}`；可省略请求体，模拟失败用 `true`。失败返回 409 `PAYMENT_FAILED`，原支付截止时间保持不变。

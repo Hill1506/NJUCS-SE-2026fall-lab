@@ -44,11 +44,13 @@ public class RoomTypeDayRepository {
         checkOut);
   }
 
-  public void upsert(long roomTypeId, LocalDate stayDate, java.math.BigDecimal price, int total) {
-    jdbc.update(
+  public RoomTypeDay upsert(long roomTypeId, LocalDate stayDate, java.math.BigDecimal price, int total) {
+    return jdbc.queryForObject(
         "INSERT INTO room_type_day(room_type_id, stay_date, price, total) VALUES (?, ?, ?, ?) "
             + "ON CONFLICT (room_type_id, stay_date) "
-            + "DO UPDATE SET price = EXCLUDED.price, total = EXCLUDED.total",
+            + "DO UPDATE SET price = EXCLUDED.price, total = EXCLUDED.total "
+            + "RETURNING room_type_id, stay_date, price, total, occupied, stopped",
+        mapper(),
         roomTypeId,
         stayDate,
         price,
