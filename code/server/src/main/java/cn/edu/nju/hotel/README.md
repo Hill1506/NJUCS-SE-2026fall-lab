@@ -5,7 +5,7 @@
 | 文件 | 职责 |
 |---|---|
 | `HotelApplication.java` | Spring Boot 入口，提供 `Clock` Bean |
-| `HealthController.java` | `GET /api/health` 健康检查 |
+| `HealthController.java` | `GET /v1/ready` 检查存储就绪和初始化状态 |
 
 当前业务包：`account/` 管理身份权限，`hotel/` 管理酒店房型与报价，`booking/` 管理订单、支付退款及入住退房。`DemoSeeder.java` 按显式配置准备演示数据。
 

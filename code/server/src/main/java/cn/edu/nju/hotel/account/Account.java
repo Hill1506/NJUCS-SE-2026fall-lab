@@ -6,6 +6,8 @@ import java.time.Instant;
 public record Account(
     Long id,
     String username,
+    String displayName,
+    String status,
     String passwordHash,
     Role role,
     Long hotelId,

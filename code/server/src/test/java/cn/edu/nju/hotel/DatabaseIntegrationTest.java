@@ -34,10 +34,12 @@ class DatabaseIntegrationTest {
 
   @Test
   void reportsMigratedDatabaseReadiness() {
-    var response = http.getForEntity("/api/health", HealthController.Health.class);
+    var response = http.getForEntity("/v1/ready", HealthController.Ready.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    assertThat(response.getBody().database()).isEqualTo("UP");
-    assertThat(response.getBody().schemaVersion()).isEqualTo("3");
+    assertThat(response.getBody().ready()).isTrue();
+    assertThat(response.getBody().project()).isEqualTo("hotel");
+    assertThat(jdbc.queryForObject("SELECT version FROM flyway_schema_history "
+        + "WHERE success ORDER BY installed_rank DESC LIMIT 1", String.class)).isEqualTo("5");
   }
 
   @Test

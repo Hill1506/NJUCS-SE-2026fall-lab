@@ -573,7 +573,7 @@ class BookingIntegrationTest {
     assertThat(adjustCalendar(f, update).getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(calendarLogCount(f)).isEqualTo(1);
     String detail = jdbc.queryForObject("SELECT l.detail FROM audit_log l JOIN account a "
-        + "ON a.id=l.actor_id WHERE a.username='managerA' AND l.action='ROOM_DAY_UPDATED' "
+        + "ON a.id=l.actor_id WHERE a.username='manager_a' AND l.action='ROOM_DAY_UPDATED' "
         + "AND l.target_id=? AND l.occurred_at IS NOT NULL", String.class, f.roomTypeId);
     var audit = new com.fasterxml.jackson.databind.ObjectMapper().readTree(detail);
     assertThat(audit.path("date").asText()).isEqualTo(CHECK_IN.toString());
@@ -641,7 +641,7 @@ class BookingIntegrationTest {
   private Fixture seedFixture() {
     String adminToken = seedAdminAndLogin("root");
     long hotelId = createHotel(adminToken, "测试酒店").id();
-    String managerToken = seedStaffAndLogin(adminToken, "managerA", "MANAGER", hotelId);
+    String managerToken = seedStaffAndLogin(adminToken, "manager_a", "MANAGER", hotelId);
     long roomTypeId = createRoomType(managerToken, "大床房", 2, 50).id();
     upsertDay(managerToken, roomTypeId, CHECK_IN, "300.00", 5);
     upsertDay(managerToken, roomTypeId, CHECK_IN.plusDays(1), "400.00", 5);
@@ -652,10 +652,17 @@ class BookingIntegrationTest {
 
   private record Fixture(long hotelId, long roomTypeId, String managerToken) {}
 
+  @org.junit.jupiter.api.AfterEach
+  void clearAdminReference() {
+    jdbc.update("UPDATE system_state SET initial_admin_id=NULL");
+  }
+
   private String seedAdminAndLogin(String username) {
     jdbc.update("INSERT INTO account(username, password_hash, role, hotel_id) "
             + "VALUES (?, ?, 'ADMIN', NULL)",
         username, new BCryptPasswordEncoder().encode("admin123"));
+    jdbc.update("UPDATE system_state SET initial_admin_id=(SELECT id FROM account WHERE username=?)",
+        username);
     return login(username, "admin123");
   }
 
@@ -693,8 +700,8 @@ class BookingIntegrationTest {
   }
 
   private void registerCustomer(String username) {
-    http.postForEntity("/api/auth/register",
-        new RegisterRequest(username, "secret123", "CUSTOMER", null), AccountView.class);
+    http.postForEntity("/v1/accounts",
+        new RegisterRequest(username, "secret123", "顾客"), cn.edu.nju.hotel.account.dto.PublicAccount.class);
   }
 
   private String loginCustomer(String username) {
@@ -702,9 +709,9 @@ class BookingIntegrationTest {
   }
 
   private String login(String username, String password) {
-    ResponseEntity<LoginResponse> response = http.postForEntity("/api/auth/login",
+    ResponseEntity<LoginResponse> response = http.postForEntity("/v1/auth/login",
         new LoginRequest(username, password), LoginResponse.class);
-    return response.getBody().token();
+    return response.getBody().accessToken();
   }
 
   private HttpHeaders bearerHeaders(String token) {

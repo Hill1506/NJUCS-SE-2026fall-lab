@@ -1,0 +1,10 @@
+# Include only the offline Maven artifacts, build manifest and application sources.
+**
+!offline-m2.sha256
+!offline-m2/**/*.pom
+!offline-m2/**/*.jar
+!server/pom.xml
+!server/src/main/java/**/*.java
+!server/src/main/resources/application.properties
+!server/src/main/resources/application-lab5.properties
+!server/src/main/resources/db/**/*.sql

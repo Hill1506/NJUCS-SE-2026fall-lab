@@ -1,4 +1,71 @@
-# 当前运行入口（CR-006 核心版）
+# 泊居酒店预订系统 · Lab 5
+
+## 从源码离线构建
+
+在本目录（`code/`）执行下列命令。Docker 需要预先具有课程提供的 `linux/amd64` 基础镜像 `maven:3.9-eclipse-temurin-21` 和 `eclipse-temurin:21-jre`。
+
+```sh
+docker build --platform linux/amd64 --network=none --pull=false --no-cache --progress=plain -t lab5:local .
+```
+
+Dockerfile 先检查 `offline-m2.sha256`，再用 `server/pom.xml`、`server/src/main/` 和 `offline-m2/` 中的依赖运行 Maven 离线打包。运行阶段只复制应用 JAR，以 UID/GID 10001 启动 `lab5` 配置，监听 `0.0.0.0:8080`。镜像无内置账号和初始化令牌。
+
+`offline-m2/` 是本版本的打包依赖集。它由 Linux 构建容器使用已有 JAR/POM 作为本地文件镜像，在空 Maven 仓库里执行 `-DskipTests package` 后筛选得到。重新选取依赖时应同步更新校验清单。仓库中的完整开发测试还需单独的 Maven 测试插件依赖和 PostgreSQL 测试库。
+
+### 启动与就绪检查
+
+在 PowerShell 中使用本次生成的独立卷。首次就绪应返回 `initialized: false`。令牌只通过运行时环境传入，可用该变量调用 `POST /v1/bootstrap`。
+
+```powershell
+$env:COURSE_BOOTSTRAP_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
+$volume = "hotel-" + [guid]::NewGuid().ToString("N")
+docker run -d --name lab5-hotel --pull=never -p 127.0.0.1:18080:8080 --mount "type=volume,src=$volume,dst=/data" -e COURSE_BOOTSTRAP_TOKEN lab5:local
+docker ps --filter name=lab5-hotel
+curl.exe --retry 12 --retry-delay 2 --retry-connrefused -i http://127.0.0.1:18080/v1/ready
+```
+
+SQLite 数据保存在卷内的 `/data/hotel.db`。保留 `$volume`，移除本次创建的容器后重复上面的 `docker run` 即可接回原数据。换用新的空卷可独立初始化。
+
+使用课程评测包时，在解压出的目录执行 `python lab5.py --image lab5:local`，需要 Python 3.11 或更高版本。评测器自行启动临时容器并准备测试卷，采用默认入口和随机回环端口。
+
+## 阶段 02–04　公共 API 与每日房价
+
+沿用 Java 21 和原有 Spring Boot 主类。默认配置继续连接 PostgreSQL，课程配置 `lab5` 使用 SQLite。两者共享账号、会话和每日房价业务逻辑。原就绪、注册、登录、登出及身份接口已迁移到下表中的路径。旧版桌面客户端尚未同步。
+
+|请求|用途|成功结果|
+|---|---|---|
+|GET /v1/ready|检查存储和初始化状态|200，含 initialized|
+|POST /v1/bootstrap|携带初始化 Bearer 令牌并提交 username 和 password|201，初始管理员的五个公开字段|
+|POST /v1/auth/login|提交 username 和 password|200，含 accessToken、tokenType 和 user|
+|GET /v1/me|携带登录 Bearer 令牌|200，当前账号的五个公开字段|
+|POST /v1/accounts|初始化后注册，提交 username、password 和可选 displayName|201，启用的 customer 账号|
+|POST /v1/auth/logout|登出当前会话|204，空正文|
+|GET /v1/accounts|管理员查询全部账号|200，items 按字符串 ID 升序排列|
+|PUT /v1/accounts/{accountId}/access|管理员同时提交 role 和 status|200，更新后的公开账号|
+|POST /v1/item|管理员提交 value，单位为分|201，返回新记录 id|
+|GET /v1/item|管理员或顾客查询房价|200，items 数组|
+|GET /v1/item?id=1|管理员或顾客查询指定房价|200，返回 id 和 value|
+|PATCH /v1/item?id=1|管理员提交新 value|200，返回原 id 和新 value|
+|DELETE /v1/item?id=1|管理员删除指定房价|204，空正文|
+
+带正文的请求使用 UTF-8 application/json。服务从环境变量 `COURSE_BOOTSTRAP_TOKEN` 读取初始化令牌。仅首次建管理员使用该令牌，之后使用登录签发的令牌。
+
+课程配置支持 admin 和 customer，状态为 active 或 disabled。管理员本人和初始管理员受保护。角色或状态发生变化时，目标账号的全部会话随即失效。重复提交相同值保留现有会话。
+
+房价正文仅接受 `{"value":990}` 这样的 JSON 对象，金额为 0 至 1000000 的整数分。首次新增会准备默认酒店和房型，从上海时区当天起分配房晚，每晚默认 10 间。重复提交同一金额会生成不同日期和独立 ID。公开 ID 通过 `public_item` 关联房型和日期，价格由原房价日历统一保存，改价保留库存。
+
+在本机用 PowerShell 从 `code/server` 启动，需已安装 Python 和 Java，并已准备 Maven 依赖。下面为本机验证指定独立数据库路径及回环地址。容器中使用配置默认值 `/data/hotel.db` 与 `0.0.0.0:8080`。
+
+```powershell
+.\mvnw.cmd -DskipTests package
+$env:COURSE_BOOTSTRAP_TOKEN = python -c "import secrets; print(secrets.token_urlsafe(32))"
+$env:LAB5_DB_PATH = Join-Path $PWD 'target/lab5-local.db'
+java -jar target/hotel-server-0.1.0.jar --spring.profiles.active=lab5 --server.address=127.0.0.1
+```
+
+单独运行 SQLite 集成测试可使用 `./mvnw -Dtest=SqliteAccountIntegrationTest test`（Windows 用 `mvnw.cmd`）。完整回归还需要独立的 PostgreSQL 测试库，参见 CI 配置。默认关闭管理员自动创建，旧 PostgreSQL 演示环境如需启用该功能，需显式设置 `hotel.auth.seed-admin=true` 与 `HOTEL_AUTH_ADMIN_PASSWORD`。
+
+## 历史说明 · Lab 3 桌面版（CR-006 核心版）
 
 从仓库根目录运行（已完成首次数据库初始化的环境）：
 
@@ -57,7 +124,7 @@ Pop-Location
 
 端口：Java `127.0.0.1:8080`；PostgreSQL `127.0.0.1:55432`。`hotel` 是开发库，`hotel_test` 是隔离测试库。`verify.ps1` 仅对测试库运行集成测试。随机数据库密码保存在忽略的 `.local/connection.json`，开发库初始用户用于本机开发；不要上传 `.local`。
 
-可用健康接口为 `GET /api/health`，返回服务、数据库、迁移版本和检查时间。数据库不可用时返回 HTTP 503，不向客户端返回连接串或底层数据库异常。
+Lab 5 已将健康接口迁移至 `GET /v1/ready`，返回服务就绪状态、契约、项目标识和初始化状态。
 
 ## 验证入口
 

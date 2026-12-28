@@ -1,38 +1,28 @@
 package cn.edu.nju.hotel;
 
-import java.time.Clock;
-import java.time.Instant;
+import cn.edu.nju.hotel.account.AccountStore;
+import cn.edu.nju.hotel.account.AuthException;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Readiness checks the actual database; it never returns connection credentials. */
 @RestController
 public class HealthController {
-  private final JdbcTemplate jdbc;
-  private final Clock clock;
+  private final AccountStore accounts;
 
-  public HealthController(JdbcTemplate jdbc, Clock clock) {
-    this.jdbc = jdbc;
-    this.clock = clock;
+  public HealthController(AccountStore accounts) {
+    this.accounts = accounts;
   }
 
-  @GetMapping("/api/health")
-  public ResponseEntity<Health> health() {
+  @GetMapping("/v1/ready")
+  public Ready ready() {
     try {
-      jdbc.queryForObject("SELECT 1", Integer.class);
-      String version = jdbc.queryForObject(
-          "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1",
-          String.class);
-      return ResponseEntity.ok(new Health("UP", "UP", version, clock.instant()));
+      return new Ready(true, "common-v1", "hotel", accounts.initialized());
     } catch (DataAccessException exception) {
-      return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-          .body(new Health("DOWN", "UNAVAILABLE", null, clock.instant()));
+      throw new AuthException(HttpStatus.SERVICE_UNAVAILABLE, "NOT_READY");
     }
   }
 
-  public record Health(String service, String database, String schemaVersion, Instant checkedAt) {}
+  public record Ready(boolean ready, String contract, String project, boolean initialized) {}
 }

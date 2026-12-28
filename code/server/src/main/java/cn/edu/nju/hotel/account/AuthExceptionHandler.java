@@ -23,6 +23,28 @@ public class AuthExceptionHandler {
           request.getMethod() + " " + request.getRequestURI().substring(0,
               Math.min(200, request.getRequestURI().length())) + " reason=" + exception.code());
     }
-    return ResponseEntity.status(exception.status()).body(Map.of("error", exception.code()));
+    var response = ResponseEntity.status(exception.status());
+    if (request.getRequestURI().startsWith("/v1/")) {
+      if (exception.status().value() == 401) {
+        response.header("WWW-Authenticate", "INVALID_CREDENTIALS".equals(exception.code())
+            ? "CourseLogin realm=\"common-v1\"" : "Bearer");
+      }
+      String message = switch (exception.code()) {
+        case "NOT_READY" -> "服务存储尚未就绪";
+        case "ALREADY_INITIALIZED" -> "服务已初始化或已有账号";
+        case "UNAUTHENTICATED" -> "请提供有效的 Bearer 令牌";
+        case "INVALID_CREDENTIALS" -> "账号或密码无效";
+        case "INVALID_JSON" -> "JSON 解析失败或字段重复";
+        case "UNSUPPORTED_MEDIA_TYPE" -> "请使用 UTF-8 application/json";
+        case "FORBIDDEN" -> "无权执行此操作";
+        case "NOT_FOUND" -> "目标记录不存在";
+        case "NOT_INITIALIZED" -> "请先初始化管理员";
+        case "USERNAME_TAKEN" -> "用户名已被占用";
+        case "LOCKED" -> "账号暂时锁定";
+        default -> "请求字段或取值不符合要求";
+      };
+      return response.body(Map.of("code", exception.code(), "message", message));
+    }
+    return response.body(Map.of("error", exception.code()));
   }
 }

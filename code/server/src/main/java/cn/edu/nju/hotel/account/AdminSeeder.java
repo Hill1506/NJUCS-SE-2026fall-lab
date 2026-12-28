@@ -10,13 +10,9 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
-/**
- * Ensures at least one ADMIN exists at startup. Credentials come from environment;
- * defaults are intentionally weak-friendly and must be changed in any shared environment.
- * Disabled when {@code hotel.auth.seed-admin=false} (e.g. integration tests).
- */
+/** Optional PostgreSQL demo setup. Normal startup leaves account creation to bootstrap. */
 @Component
-@ConditionalOnProperty(name = "hotel.auth.seed-admin", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "hotel.auth.seed-admin", havingValue = "true")
 public class AdminSeeder implements CommandLineRunner {
   private static final Logger log = LoggerFactory.getLogger(AdminSeeder.class);
 
@@ -28,7 +24,7 @@ public class AdminSeeder implements CommandLineRunner {
   public AdminSeeder(
       JdbcTemplate jdbc,
       @Value("${hotel.auth.admin-username:admin}") String adminUsername,
-      @Value("${hotel.auth.admin-password:admin123}") String adminPassword) {
+      @Value("${hotel.auth.admin-password}") String adminPassword) {
     this.jdbc = jdbc;
     this.adminUsername = adminUsername;
     this.adminPassword = adminPassword;
@@ -55,6 +51,6 @@ public class AdminSeeder implements CommandLineRunner {
         "INSERT INTO account(username, password_hash, role, hotel_id) VALUES (?, ?, 'ADMIN', NULL)",
         adminUsername,
         passwordEncoder.encode(adminPassword));
-    log.info("Seeded initial ADMIN account '{}'. Change the default password.", adminUsername);
+    log.info("Seeded initial ADMIN account '{}'.", adminUsername);
   }
 }

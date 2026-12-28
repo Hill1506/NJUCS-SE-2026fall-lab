@@ -20,14 +20,17 @@ public class SessionService {
   private static final int TOKEN_BYTES = 32;
 
   private final JdbcTemplate jdbc;
+  private final AccountStore accounts;
   private final Clock clock;
   private final Duration ttl;
 
   public SessionService(
       JdbcTemplate jdbc,
+      AccountStore accounts,
       Clock clock,
       @Value("${hotel.auth.session-ttl-hours:24}") long ttlHours) {
     this.jdbc = jdbc;
+    this.accounts = accounts;
     this.clock = clock;
     this.ttl = Duration.ofHours(ttlHours);
   }
@@ -46,26 +49,22 @@ public class SessionService {
     return new IssuedSession(token, expiresAt);
   }
 
-  public Optional<Long> authenticate(String rawToken) {
+  public Optional<Account> authenticate(String rawToken) {
     if (rawToken == null || rawToken.isBlank()) {
       return Optional.empty();
     }
-    String hash = sha256(rawToken);
-    Instant now = clock.instant();
-    return jdbc.query(
-            "SELECT account_id FROM login_session WHERE token_hash = ? AND expires_at > ?",
-            (rs, rowNum) -> rs.getLong("account_id"),
-            hash,
-            java.sql.Timestamp.from(now))
-        .stream()
-        .findFirst();
+    return accounts.findBySession(sha256(rawToken), clock.instant());
   }
 
-  public void revoke(String rawToken) {
+  public boolean revoke(String rawToken) {
     if (rawToken == null || rawToken.isBlank()) {
-      return;
+      return false;
     }
-    jdbc.update("DELETE FROM login_session WHERE token_hash = ?", sha256(rawToken));
+    return jdbc.update("DELETE FROM login_session WHERE token_hash = ?", sha256(rawToken)) == 1;
+  }
+
+  public void revokeAll(long accountId) {
+    jdbc.update("DELETE FROM login_session WHERE account_id = ?", accountId);
   }
 
   private String sha256(String value) {

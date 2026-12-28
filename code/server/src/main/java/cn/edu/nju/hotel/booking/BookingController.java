@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@org.springframework.context.annotation.Profile("!lab5")
 @RestController
 @RequestMapping("/api/bookings")
 @RequireRole({Account.Role.CUSTOMER, Account.Role.FRONTDESK, Account.Role.MANAGER, Account.Role.ADMIN})

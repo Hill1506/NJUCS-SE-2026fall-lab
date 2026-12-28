@@ -72,7 +72,7 @@ class QuoteIntegrationTest {
   void quoteSumsNightlyPricesAndFiltersByCapacityAndStock() {
     String adminToken = seedAdminAndLogin("root");
     long hotel = createHotel(adminToken, "测试酒店").id();
-    String managerToken = seedStaffAndLogin(adminToken, "managerA", "MANAGER", hotel);
+    String managerToken = seedStaffAndLogin(adminToken, "manager_a", "MANAGER", hotel);
 
     long bigRoom = createRoomType(managerToken, "大床房", 2, 50).id();
     long smallRoom = createRoomType(managerToken, "单人房", 1, 30).id();
@@ -107,7 +107,7 @@ class QuoteIntegrationTest {
   void quoteExcludesWhenAnyNightMissing() {
     String adminToken = seedAdminAndLogin("root");
     long hotel = createHotel(adminToken, "测试酒店").id();
-    String managerToken = seedStaffAndLogin(adminToken, "managerA", "MANAGER", hotel);
+    String managerToken = seedStaffAndLogin(adminToken, "manager_a", "MANAGER", hotel);
     long roomType = createRoomType(managerToken, "大床房", 2, 50).id();
 
     // Only first night has data -> excluded.
@@ -140,8 +140,8 @@ class QuoteIntegrationTest {
     String adminToken = seedAdminAndLogin("root");
     long hotelA = createHotel(adminToken, "酒店A").id();
     long hotelB = createHotel(adminToken, "酒店B").id();
-    String managerA = seedStaffAndLogin(adminToken, "managerA", "MANAGER", hotelA);
-    String managerB = seedStaffAndLogin(adminToken, "managerB", "MANAGER", hotelB);
+    String managerA = seedStaffAndLogin(adminToken, "manager_a", "MANAGER", hotelA);
+    String managerB = seedStaffAndLogin(adminToken, "manager_b", "MANAGER", hotelB);
     long roomType = createRoomType(managerA, "大床房", 2, 50).id();
 
     ResponseEntity<Map> denied = http.exchange(
@@ -158,7 +158,7 @@ class QuoteIntegrationTest {
   void upsertRejectsTotalBelowOccupied() {
     String adminToken = seedAdminAndLogin("root");
     long hotel = createHotel(adminToken, "测试酒店").id();
-    String managerToken = seedStaffAndLogin(adminToken, "managerA", "MANAGER", hotel);
+    String managerToken = seedStaffAndLogin(adminToken, "manager_a", "MANAGER", hotel);
     long roomType = createRoomType(managerToken, "大床房", 2, 50).id();
     upsertDay(managerToken, roomType, CHECK_IN, "300.00", 5);
     jdbc.update("UPDATE room_type_day SET occupied = 3 WHERE room_type_id = ? AND stay_date = ?",
@@ -217,9 +217,9 @@ class QuoteIntegrationTest {
   }
 
   private String login(String username, String password) {
-    ResponseEntity<LoginResponse> response = http.postForEntity("/api/auth/login",
+    ResponseEntity<LoginResponse> response = http.postForEntity("/v1/auth/login",
         new LoginRequest(username, password), LoginResponse.class);
-    return response.getBody().token();
+    return response.getBody().accessToken();
   }
 
   private HttpHeaders bearerHeaders(String token) {

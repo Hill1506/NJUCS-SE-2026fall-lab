@@ -16,11 +16,9 @@ public class RoleInterceptor implements HandlerInterceptor {
   private static final String BEARER = "Bearer ";
 
   private final SessionService sessions;
-  private final AccountService accounts;
 
-  public RoleInterceptor(SessionService sessions, AccountService accounts) {
+  public RoleInterceptor(SessionService sessions) {
     this.sessions = sessions;
-    this.accounts = accounts;
   }
 
   @Override
@@ -29,6 +27,9 @@ public class RoleInterceptor implements HandlerInterceptor {
       return true;
     }
     RequireRole required = findAnnotation(method);
+    if (required == null && request.getRequestURI().startsWith("/v1/")) {
+      return true;
+    }
     Optional<Account> caller = resolveCaller(request);
     caller.ifPresent(account -> request.setAttribute(ACCOUNT_ATTRIBUTE, account));
 
@@ -36,7 +37,7 @@ public class RoleInterceptor implements HandlerInterceptor {
       return true;
     }
     if (caller.isEmpty()) {
-      throw new AuthException(HttpStatus.UNAUTHORIZED, "BAD_CREDENTIALS");
+      throw new AuthException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED");
     }
     Account account = caller.get();
     for (Account.Role role : required.value()) {
@@ -56,19 +57,25 @@ public class RoleInterceptor implements HandlerInterceptor {
   }
 
   private Optional<Account> resolveCaller(HttpServletRequest request) {
-    String authorization = request.getHeader("Authorization");
-    if (authorization == null || !authorization.startsWith(BEARER)) {
+    return bearer(request).flatMap(sessions::authenticate);
+  }
+
+  static Optional<String> bearer(HttpServletRequest request) {
+    var headers = request.getHeaders("Authorization");
+    String authorization = headers.hasMoreElements() ? headers.nextElement() : null;
+    if (authorization == null || headers.hasMoreElements()
+        || !authorization.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
       return Optional.empty();
     }
     String token = authorization.substring(BEARER.length());
-    return sessions.authenticate(token).map(accounts::requireAccount);
+    return Optional.of(token);
   }
 
   /** Convenience accessor used by controllers to obtain the authenticated caller. */
   public static Account currentAccount(HttpServletRequest request) {
     Account account = (Account) request.getAttribute(ACCOUNT_ATTRIBUTE);
     if (account == null) {
-      throw new AuthException(HttpStatus.UNAUTHORIZED, "BAD_CREDENTIALS");
+      throw new AuthException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED");
     }
     return account;
   }

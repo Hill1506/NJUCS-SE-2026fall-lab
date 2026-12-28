@@ -2,6 +2,7 @@ package cn.edu.nju.hotel.hotel;
 
 import java.util.List;
 import java.util.Optional;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -9,9 +10,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class RoomTypeRepository {
   private final JdbcTemplate jdbc;
+  private final boolean sqlite;
 
-  public RoomTypeRepository(JdbcTemplate jdbc) {
+  public RoomTypeRepository(JdbcTemplate jdbc, @Value("${spring.datasource.url}") String url) {
     this.jdbc = jdbc;
+    sqlite = url.startsWith("jdbc:sqlite:");
   }
 
   public List<RoomType> findByHotel(long hotelId) {
@@ -34,7 +37,7 @@ public class RoomTypeRepository {
   private Optional<RoomType> findById(long id, boolean lock) {
     return jdbc.query(
             "SELECT id, hotel_id, name, capacity, penalty_percent FROM room_type WHERE id = ?"
-                + (lock ? " FOR NO KEY UPDATE" : ""),
+                + (lock && !sqlite ? " FOR NO KEY UPDATE" : ""),
             mapper(),
             id)
         .stream()

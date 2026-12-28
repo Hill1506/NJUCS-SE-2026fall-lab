@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@org.springframework.context.annotation.Profile("!lab5")
 @RestController
 @RequestMapping("/api/manager/room-types")
 @RequireRole(Account.Role.MANAGER)

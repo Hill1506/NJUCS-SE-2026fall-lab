@@ -12,7 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Manager writes per-day price/total for room types of their own hotel. */
+/** Shared calendar validation, persistence and audit for manager and public price changes. */
 @Service
 public class RoomTypeDayService {
   private final RoomTypeDayRepository days;
@@ -39,17 +39,23 @@ public class RoomTypeDayService {
     for (RoomTypeDayRequest entry : entries.stream()
         .sorted(java.util.Comparator.comparing(RoomTypeDayRequest::stayDate,
             java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder()))).toList()) {
-      if (entry.stayDate() == null || entry.price() == null
-          || entry.price().signum() < 0 || entry.total() < 0) {
-        throw new AuthException(HttpStatus.BAD_REQUEST, "INVALID_DAY");
-      }
-      Optional<RoomTypeDay> existing = days.findForUpdate(roomTypeId, entry.stayDate());
-      if (existing.isPresent() && entry.total() < existing.get().occupied()) {
-        throw new AuthException(HttpStatus.BAD_REQUEST, "TOTAL_BELOW_OCCUPIED");
-      }
-      RoomTypeDay saved = days.upsert(roomTypeId, entry.stayDate(), entry.price(), entry.total());
-      recordChange(caller, existing, saved, entry.reason());
+      saveDay(caller, roomTypeId, entry);
     }
+  }
+
+  // Both callers already hold a transaction and have checked their own authorization rules.
+  RoomTypeDay saveDay(Account caller, long roomTypeId, RoomTypeDayRequest entry) {
+    if (entry.stayDate() == null || entry.price() == null
+        || entry.price().signum() < 0 || entry.total() < 0) {
+      throw new AuthException(HttpStatus.BAD_REQUEST, "INVALID_DAY");
+    }
+    Optional<RoomTypeDay> existing = days.findForUpdate(roomTypeId, entry.stayDate());
+    if (existing.isPresent() && entry.total() < existing.get().occupied()) {
+      throw new AuthException(HttpStatus.BAD_REQUEST, "TOTAL_BELOW_OCCUPIED");
+    }
+    RoomTypeDay saved = days.upsert(roomTypeId, entry.stayDate(), entry.price(), entry.total());
+    recordChange(caller, existing, saved, entry.reason());
+    return saved;
   }
 
   private void recordChange(Account caller, Optional<RoomTypeDay> before, RoomTypeDay after,

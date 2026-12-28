@@ -1,0 +1,5 @@
+# Preserve the original repository bytes used by offline-m2.sha256.
+offline-m2/** -text
+offline-m2.sha256 text eol=lf
+Dockerfile text eol=lf
+.dockerignore text eol=lf

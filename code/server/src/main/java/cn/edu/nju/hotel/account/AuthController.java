@@ -1,109 +1,87 @@
 package cn.edu.nju.hotel.account;
 
-import cn.edu.nju.hotel.account.dto.AccountView;
-import cn.edu.nju.hotel.account.dto.CreateStaffRequest;
+import cn.edu.nju.hotel.account.dto.AccessUpdate;
+import cn.edu.nju.hotel.account.dto.RegisterRequest;
 import cn.edu.nju.hotel.account.dto.LoginRequest;
 import cn.edu.nju.hotel.account.dto.LoginResponse;
-import cn.edu.nju.hotel.account.dto.RegisterRequest;
-import jakarta.validation.Valid;
+import cn.edu.nju.hotel.account.dto.PublicAccount;
+import jakarta.servlet.http.HttpServletRequest;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api")
+@RequestMapping("/v1")
 public class AuthController {
-  private static final String BEARER = "Bearer ";
-
   private final AccountService accounts;
-  private final SessionService sessions;
+  private final byte[] bootstrapToken;
 
-  public AuthController(AccountService accounts, SessionService sessions) {
+  public AuthController(AccountService accounts, @Value("${COURSE_BOOTSTRAP_TOKEN:}") String token) {
     this.accounts = accounts;
-    this.sessions = sessions;
+    this.bootstrapToken = token.isBlank() ? new byte[0] : token.getBytes(StandardCharsets.UTF_8);
   }
 
-  /** Public registration: customers only. Staff and admins must go through protected channels. */
-  @PostMapping("/auth/register")
-  public AccountView register(@Valid @RequestBody RegisterRequest request) {
-    Account.Role requested = parseRole(request.role());
-    if (requested != Account.Role.CUSTOMER) {
-      throw new AuthException(HttpStatus.FORBIDDEN, "ROLE_NOT_SELF_ASSIGNABLE");
+  @PostMapping("/bootstrap")
+  @ResponseStatus(HttpStatus.CREATED)
+  public PublicAccount bootstrap(HttpServletRequest request) {
+    byte[] supplied = RoleInterceptor.bearer(request).orElse("").getBytes(StandardCharsets.UTF_8);
+    if (bootstrapToken.length == 0 || !MessageDigest.isEqual(bootstrapToken, supplied)) {
+      throw new AuthException(HttpStatus.UNAUTHORIZED, "UNAUTHENTICATED");
     }
-    Account account =
-        accounts.register(request.username(), request.password(), Account.Role.CUSTOMER, null);
-    return AccountView.of(account);
+    LoginRequest credentials = LoginRequest.from(ApiJson.read(request));
+    return PublicAccount.of(accounts.bootstrap(credentials.username(), credentials.password()));
   }
 
-  @PostMapping("/auth/login")
-  public LoginResponse login(@Valid @RequestBody LoginRequest request) {
-    AccountService.LoginOutcome outcome = accounts.login(request.username(), request.password());
-    return new LoginResponse(
-        outcome.token(), outcome.expiresAt(), AccountView.of(outcome.account()));
+  @PostMapping("/accounts")
+  @ResponseStatus(HttpStatus.CREATED)
+  public PublicAccount register(HttpServletRequest request) {
+    var input = RegisterRequest.from(ApiJson.read(request));
+    return PublicAccount.of(accounts.register(input.username(), input.password(), input.displayName()));
   }
 
   @PostMapping("/auth/logout")
-  public ResponseEntity<Void> logout(
-      @RequestHeader(value = "Authorization", required = false) String authorization) {
-    sessions.revoke(extractToken(authorization));
-    return ResponseEntity.noContent().build();
+  @RequireRole({Account.Role.ADMIN, Account.Role.CUSTOMER, Account.Role.MANAGER, Account.Role.FRONTDESK})
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  public void logout(HttpServletRequest request) {
+    accounts.logout(RoleInterceptor.bearer(request).orElseThrow());
   }
 
-  @GetMapping("/auth/me")
-  public AccountView me(
-      @RequestHeader(value = "Authorization", required = false) String authorization) {
-    Account self = authenticate(authorization);
-    return AccountView.of(self);
+  @GetMapping("/accounts")
+  @RequireRole(Account.Role.ADMIN)
+  public AccountList list() {
+    return new AccountList(accounts.listAccounts().stream().map(PublicAccount::of).toList());
   }
 
-  /** MANAGER or ADMIN creates a staff account (FRONTDESK / MANAGER) for a specific hotel. */
-  @PostMapping("/admin/staff")
-  public AccountView createStaff(
-      @RequestHeader(value = "Authorization", required = false) String authorization,
-      @Valid @RequestBody CreateStaffRequest request) {
-    Account self = authenticate(authorization);
-    if (self.role() != Account.Role.MANAGER && self.role() != Account.Role.ADMIN) {
-      throw new AuthException(HttpStatus.FORBIDDEN, "FORBIDDEN");
-    }
-    Account.Role target = parseRole(request.role());
-    if (target != Account.Role.FRONTDESK && target != Account.Role.MANAGER) {
-      throw new AuthException(HttpStatus.BAD_REQUEST, "INVALID_ROLE");
-    }
-    // A manager can only onboard staff for their own hotel; admin can choose any hotel.
-    if (self.role() == Account.Role.MANAGER && !self.hotelId().equals(request.hotelId())) {
-      throw new AuthException(HttpStatus.FORBIDDEN, "FORBIDDEN");
-    }
-    Account account =
-        accounts.register(request.username(), request.password(), target, request.hotelId());
-    return AccountView.of(account);
+  public record AccountList(List<PublicAccount> items) {}
+
+  @PutMapping("/accounts/{accountId}/access")
+  @RequireRole(Account.Role.ADMIN)
+  public PublicAccount access(HttpServletRequest request, @PathVariable String accountId) {
+    var caller = RoleInterceptor.currentAccount(request);
+    var update = AccessUpdate.from(ApiJson.read(request));
+    return PublicAccount.of(accounts.updateAccess(caller.id(), PublicId.parse(accountId),
+        update.role(), update.status()));
   }
 
-  private Account authenticate(String authorization) {
-    String token = extractToken(authorization);
-    Long accountId =
-        sessions
-            .authenticate(token)
-            .orElseThrow(() -> new AuthException(HttpStatus.UNAUTHORIZED, "BAD_CREDENTIALS"));
-    return accounts.requireAccount(accountId);
+  @PostMapping("/auth/login")
+  public LoginResponse login(HttpServletRequest request) {
+    LoginRequest credentials = LoginRequest.from(ApiJson.read(request));
+    var outcome = accounts.login(credentials.username(), credentials.password());
+    return new LoginResponse(outcome.token(), "Bearer", PublicAccount.of(outcome.account()));
   }
 
-  private Account.Role parseRole(String value) {
-    try {
-      return Account.Role.valueOf(value);
-    } catch (IllegalArgumentException e) {
-      throw new AuthException(HttpStatus.BAD_REQUEST, "INVALID_ROLE");
-    }
-  }
-
-  private String extractToken(String authorization) {
-    if (authorization == null || !authorization.startsWith(BEARER)) {
-      throw new AuthException(HttpStatus.UNAUTHORIZED, "BAD_CREDENTIALS");
-    }
-    return authorization.substring(BEARER.length());
+  @GetMapping("/me")
+  @RequireRole({Account.Role.ADMIN, Account.Role.CUSTOMER, Account.Role.MANAGER, Account.Role.FRONTDESK})
+  public PublicAccount me(HttpServletRequest request) {
+    return PublicAccount.of(RoleInterceptor.currentAccount(request));
   }
 }

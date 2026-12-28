@@ -95,8 +95,8 @@ class HotelIntegrationTest {
   @Test
   void customerCannotWriteHotels() {
     seedAdminAndLogin("root");
-    http.postForEntity("/api/auth/register",
-        new RegisterRequest("alice", "secret123", "CUSTOMER", null), AccountView.class);
+    http.postForEntity("/v1/accounts",
+        new RegisterRequest("alice", "secret123", "顾客"), cn.edu.nju.hotel.account.dto.PublicAccount.class);
     String customerToken = login("alice", "secret123");
 
     ResponseEntity<Map> denied = postWithToken("/api/admin/hotels", customerToken,
@@ -110,7 +110,7 @@ class HotelIntegrationTest {
     Long hotelA = createHotel(adminToken, "酒店A").id();
     Long hotelB = createHotel(adminToken, "酒店B").id();
 
-    String managerToken = seedStaffAndLogin(adminToken, "managerA", "MANAGER", hotelA);
+    String managerToken = seedStaffAndLogin(adminToken, "manager_a", "MANAGER", hotelA);
 
     // Manager can create a room type for their own hotel.
     ResponseEntity<RoomTypeView> created = postWithToken("/api/manager/room-types", managerToken,
@@ -142,8 +142,8 @@ class HotelIntegrationTest {
     String adminToken = seedAdminAndLogin("root");
     Long hotelA = createHotel(adminToken, "酒店A").id();
     Long hotelB = createHotel(adminToken, "酒店B").id();
-    String managerA = seedStaffAndLogin(adminToken, "managerA", "MANAGER", hotelA);
-    String managerB = seedStaffAndLogin(adminToken, "managerB", "MANAGER", hotelB);
+    String managerA = seedStaffAndLogin(adminToken, "manager_a", "MANAGER", hotelA);
+    String managerB = seedStaffAndLogin(adminToken, "manager_b", "MANAGER", hotelB);
 
     // Manager A creates a room type in hotel A.
     RoomTypeView roomType = postWithToken("/api/manager/room-types", managerA,
@@ -160,7 +160,7 @@ class HotelIntegrationTest {
   void rejectsInvalidInput() {
     String adminToken = seedAdminAndLogin("root");
     Long hotel = createHotel(adminToken, "测试酒店").id();
-    String managerToken = seedStaffAndLogin(adminToken, "managerA", "MANAGER", hotel);
+    String managerToken = seedStaffAndLogin(adminToken, "manager_a", "MANAGER", hotel);
 
     ResponseEntity<Map> zeroCapacity = postWithToken("/api/manager/room-types", managerToken,
         new RoomTypeRequest("空房", 0, 50), Map.class);
@@ -173,10 +173,17 @@ class HotelIntegrationTest {
 
   // ----- helpers -----
 
+  @org.junit.jupiter.api.AfterEach
+  void clearAdminReference() {
+    jdbc.update("UPDATE system_state SET initial_admin_id=NULL");
+  }
+
   private String seedAdminAndLogin(String username) {
     jdbc.update("INSERT INTO account(username, password_hash, role, hotel_id) "
             + "VALUES (?, ?, 'ADMIN', NULL)",
         username, new BCryptPasswordEncoder().encode("admin123"));
+    jdbc.update("UPDATE system_state SET initial_admin_id=(SELECT id FROM account WHERE username=?)",
+        username);
     return login(username, "admin123");
   }
 
@@ -192,10 +199,10 @@ class HotelIntegrationTest {
   }
 
   private String login(String username, String password) {
-    ResponseEntity<LoginResponse> response = http.postForEntity("/api/auth/login",
+    ResponseEntity<LoginResponse> response = http.postForEntity("/v1/auth/login",
         new LoginRequest(username, password), LoginResponse.class);
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-    return response.getBody().token();
+    return response.getBody().accessToken();
   }
 
   private <T> ResponseEntity<T> postWithToken(
